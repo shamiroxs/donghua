@@ -1,0 +1,4 @@
+export type ShadowQuality='off'|'low'|'medium';
+export interface EngineConfig {width:number;height:number;pixelRatio:number;targetFps:number;antialias:boolean;shadows:ShadowQuality;exposure:number;fov:number;near:number;far:number;fixedStep:number;maxFrameDelta:number;debug:boolean}
+export const defaultConfig: Readonly<EngineConfig>=Object.freeze({width:1280,height:720,pixelRatio:1,targetFps:30,antialias:false,shadows:'low',exposure:1,fov:60,near:.1,far:250,fixedStep:1/60,maxFrameDelta:.25,debug:true});
+export function validateConfig(c:EngineConfig):void{for(const k of ['width','height','pixelRatio','targetFps','near','far','fixedStep','maxFrameDelta'] as const)if(!Number.isFinite(c[k])||c[k]<=0)throw new Error(`Invalid config: ${k}`);if(c.near>=c.far||c.fov<=0||c.fov>=180||!Number.isFinite(c.exposure)||c.exposure<0||!['off','low','medium'].includes(c.shadows))throw new Error('Invalid rendering or camera configuration');}
