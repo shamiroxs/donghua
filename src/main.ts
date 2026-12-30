@@ -1,59 +1,55 @@
 import { Engine } from './core/Engine';
-import { createPhysicsDemo } from './scenes/PhysicsDemo';
+import { createWorldDemo } from './scenes/WorldDemo';
 
 const host = document.querySelector<HTMLElement>('#app')!;
 const error = document.querySelector<HTMLElement>('#error')!;
 
 function show(e: unknown): void {
-  error.textContent =
-    e instanceof Error ? e.message : String(e);
-
+  error.textContent = e instanceof Error ? e.message : String(e);
   error.style.display = 'block';
 }
 
 async function main(): Promise<void> {
-  const engine = new Engine(host);
+  // Expand far clip plane so multi-chunk mountain ranges render cleanly
+  const engine = new Engine(host, {
+    far: 650
+  });
 
-  let demo: Awaited<ReturnType<typeof createPhysicsDemo>>
-    | undefined;
+  let demo: ReturnType<typeof createWorldDemo> | undefined;
+  let unsubscribeFrame: (() => void) | undefined;
 
   engine.events.on('error', show);
 
   try {
     await engine.initialize();
 
-    demo = await createPhysicsDemo(
-      engine.sceneManager.scene,
-      engine.physicsManager
-    );
+    demo = createWorldDemo(engine);
 
-    engine.events.on('fixedUpdate', (deltaSeconds) => {
-      demo?.fixedUpdate(deltaSeconds);
+    unsubscribeFrame = engine.events.on('frame', ({ delta }) => {
+      demo?.update(delta);
     });
 
     engine.start();
 
+    const cleanup = () => {
+      unsubscribeFrame?.();
+      unsubscribeFrame = undefined;
+      demo?.dispose();
+      demo = undefined;
+      engine.dispose();
+    };
+
     if (import.meta.hot) {
-      import.meta.hot.dispose(() => {
-        void demo?.dispose();
-        engine.dispose();
-      });
+      import.meta.hot.dispose(cleanup);
     }
 
-    window.addEventListener(
-      'pagehide',
-      () => {
-        void demo?.dispose();
-        engine.dispose();
-      },
-      { once: true }
-    );
-
+    window.addEventListener('pagehide', cleanup, { once: true });
   } catch (e) {
     show(e);
     console.error(e);
 
-    await demo?.dispose();
+    unsubscribeFrame?.();
+    demo?.dispose();
     engine.dispose();
   }
 }
