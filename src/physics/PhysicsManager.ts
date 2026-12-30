@@ -30,8 +30,8 @@ export class PhysicsManager {
   private readonly worker:
     PhysicsWorkerClient;
 
-  private readonly transforms =
-    new PhysicsTransformSync();
+  private readonly transforms:
+    PhysicsTransformSync;
 
   private readonly unsubscribeWorker:
     () => void;
@@ -64,11 +64,21 @@ export class PhysicsManager {
     this.config =
       createPhysicsConfig(config);
 
+    // Draw two physics steps behind the newest snapshot
+    this.transforms =
+      new PhysicsTransformSync(
+        this.config.fixedDelta * 2
+      );
+
     this.worker =
       new PhysicsWorkerClient();
 
     this.unsubscribeWorker =
       this.worker.subscribe((response) => {
+        if (this.disposed) {
+          return;
+        }
+
         if (response.type === "stepComplete") {
           this.stepInFlight = false;
 
@@ -103,6 +113,16 @@ export class PhysicsManager {
             "[Physics worker]",
             response.message
           );
+
+          // A failed step must not stall the simulation
+          if (
+            this.stepInFlight &&
+            response.sequence === this.sequence
+          ) {
+            this.stepInFlight = false;
+
+            this.pumpSimulation();
+          }
         }
       });
   }

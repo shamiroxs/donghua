@@ -69,6 +69,8 @@ export type PhysicsWorkerResponse =
   | {
       type: "error";
       message: string;
+      /** Set when a simulation step failed */
+      sequence?: number;
     }
   | {
       type: "disposed";

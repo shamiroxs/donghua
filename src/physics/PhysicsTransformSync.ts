@@ -4,24 +4,29 @@ import {
   Vector3
 } from "three";
 
+import {
+  PHYSICS_TRANSFORM_STRIDE
+} from "./PhysicsTypes";
+
 import type {
   PhysicsBodyId,
-  PhysicsSnapshot,
-  PhysicsTransform
+  PhysicsSnapshot
 } from "./PhysicsTypes";
+
+/** Upper limit on stored snapshots */
+const MAX_SNAPSHOTS = 8;
 
 export class PhysicsTransformSync {
   private readonly objects =
     new Map<PhysicsBodyId, Object3D>();
 
-  private previous:
-    PhysicsSnapshot | null = null;
+  /** Oldest first */
+  private readonly snapshots: PhysicsSnapshot[] = [];
 
-  private current:
-    PhysicsSnapshot | null = null;
+  /** Simulation time currently being drawn */
+  private renderTime: number | null = null;
 
-  private previousTransforms =
-    new Map<PhysicsBodyId, PhysicsTransform>();
+  private lastNow: number | null = null;
 
   private readonly positionA =
     new Vector3();
@@ -35,11 +40,12 @@ export class PhysicsTransformSync {
   private readonly rotationB =
     new Quaternion();
 
-  private readonly parentPosition =
-    new Vector3();
-
   private readonly parentRotation =
     new Quaternion();
+
+  constructor(
+    private readonly interpolationDelay = 2 / 60
+  ) {}
 
   associate(
     id: PhysicsBodyId,
@@ -50,82 +56,179 @@ export class PhysicsTransformSync {
 
   remove(id: PhysicsBodyId): void {
     this.objects.delete(id);
-
-    this.previousTransforms.delete(id);
   }
 
   receiveSnapshot(
     snapshot: PhysicsSnapshot
   ): void {
+    const newest =
+      this.snapshots[this.snapshots.length - 1];
+
     if (
-      this.current &&
-      snapshot.sequence <= this.current.sequence
+      newest &&
+      snapshot.sequence <= newest.sequence
     ) {
       return;
     }
 
-    this.previous = this.current;
+    this.snapshots.push(snapshot);
 
-    this.current = snapshot;
-
-    this.previousTransforms = new Map(
-      this.previous?.transforms.map(
-        (transform) => [
-          transform.id,
-          transform
-        ]
-      ) ?? []
-    );
+    if (this.snapshots.length > MAX_SNAPSHOTS) {
+      this.snapshots.shift();
+    }
   }
 
-  sync(alpha: number): void {
-    if (!this.current) {
+  /**
+   * The alpha argument is kept for compatibility and is not used.
+   * Timing comes from snapshot timestamps and the real clock.
+   */
+  sync(
+    _alpha?: number,
+    now: number = performance.now()
+  ): void {
+    if (this.snapshots.length === 0) {
       return;
     }
 
-    const interpolation =
-      Math.max(0, Math.min(1, alpha));
+    const elapsed =
+      this.lastNow === null
+        ? 0
+        : Math.max(
+            0,
+            Math.min(0.25, (now - this.lastNow) / 1000)
+          );
 
-    for (
-      const currentTransform
-      of this.current.transforms
+    this.lastNow = now;
+
+    const renderTime =
+      this.advanceClock(elapsed);
+
+    // Find the last snapshot at or before renderTime
+    let index = this.snapshots.length - 1;
+
+    while (
+      index > 0 &&
+      this.snapshots[index].simulationTime > renderTime
     ) {
-      const object =
-        this.objects.get(currentTransform.id);
+      index--;
+    }
+
+    // Older snapshots are no longer needed
+    this.snapshots.splice(0, index);
+
+    const from = this.snapshots[0];
+
+    const to = this.snapshots[1] ?? from;
+
+    const span =
+      to.simulationTime - from.simulationTime;
+
+    const factor =
+      span > 0
+        ? Math.max(
+            0,
+            Math.min(
+              1,
+              (renderTime - from.simulationTime) / span
+            )
+          )
+        : 0;
+
+    this.apply(from, to, factor);
+  }
+
+  clear(): void {
+    this.objects.clear();
+
+    this.snapshots.length = 0;
+
+    this.renderTime = null;
+
+    this.lastNow = null;
+  }
+
+  private advanceClock(
+    elapsed: number
+  ): number {
+    const oldest =
+      this.snapshots[0].simulationTime;
+
+    const newest =
+      this.snapshots[this.snapshots.length - 1]
+        .simulationTime;
+
+    const target =
+      newest - this.interpolationDelay;
+
+    let time = this.renderTime ?? target;
+
+    if (this.renderTime !== null) {
+      // Run slightly faster or slower to stay near the target
+      const correction = Math.max(
+        -0.5,
+        Math.min(0.5, (target - time) * 5)
+      );
+
+      time += elapsed * (1 + correction);
+    }
+
+    // Never extrapolate past the newest snapshot
+    this.renderTime = Math.max(
+      oldest,
+      Math.min(newest, time)
+    );
+
+    return this.renderTime;
+  }
+
+  private apply(
+    from: PhysicsSnapshot,
+    to: PhysicsSnapshot,
+    factor: number
+  ): void {
+    for (let index = 0; index < to.ids.length; index++) {
+      const id = to.ids[index];
+
+      const object = this.objects.get(id);
 
       if (!object) {
         continue;
       }
 
-      const previousTransform =
-        this.previousTransforms.get(
-          currentTransform.id
-        ) ?? currentTransform;
+      // Usually the same slot; search only if bodies changed
+      const fromIndex =
+        from.ids[index] === id
+          ? index
+          : from.ids.indexOf(id);
 
-      this.positionA.fromArray(
-        previousTransform.position
+      const source =
+        fromIndex === -1 ? to : from;
+
+      const sourceIndex =
+        fromIndex === -1 ? index : fromIndex;
+
+      this.read(
+        source,
+        sourceIndex,
+        this.positionA,
+        this.rotationA
       );
 
-      this.positionB.fromArray(
-        currentTransform.position
-      );
-
-      this.rotationA.fromArray(
-        previousTransform.rotation
-      );
-
-      this.rotationB.fromArray(
-        currentTransform.rotation
+      this.read(
+        to,
+        index,
+        this.positionB,
+        this.rotationB
       );
 
       this.positionA.lerp(
         this.positionB,
-        interpolation
+        factor
       );
 
       this.rotationA.slerp(
         this.rotationB,
-        interpolation
+        factor
       );
 
       if (object.parent) {
@@ -134,16 +237,8 @@ export class PhysicsTransformSync {
           false
         );
 
-        this.parentPosition.copy(
-          this.positionA
-        );
-
         object.parent.worldToLocal(
-          this.parentPosition
-        );
-
-        object.position.copy(
-          this.parentPosition
+          this.positionA
         );
 
         object.parent.getWorldQuaternion(
@@ -152,28 +247,39 @@ export class PhysicsTransformSync {
 
         this.parentRotation.invert();
 
-        object.quaternion
-          .copy(this.parentRotation)
-          .multiply(this.rotationA);
-      } else {
-        object.position.copy(
-          this.positionA
-        );
-
-        object.quaternion.copy(
-          this.rotationA
+        this.rotationA.premultiply(
+          this.parentRotation
         );
       }
+
+      object.position.copy(this.positionA);
+
+      object.quaternion.copy(this.rotationA);
     }
   }
 
-  clear(): void {
-    this.objects.clear();
+  private read(
+    snapshot: PhysicsSnapshot,
+    index: number,
+    position: Vector3,
+    rotation: Quaternion
+  ): void {
+    const data = snapshot.transforms;
 
-    this.previousTransforms.clear();
+    const offset =
+      index * PHYSICS_TRANSFORM_STRIDE;
 
-    this.previous = null;
+    position.set(
+      data[offset],
+      data[offset + 1],
+      data[offset + 2]
+    );
 
-    this.current = null;
+    rotation.set(
+      data[offset + 3],
+      data[offset + 4],
+      data[offset + 5],
+      data[offset + 6]
+    );
   }
 }

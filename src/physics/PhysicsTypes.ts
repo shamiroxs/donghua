@@ -75,12 +75,20 @@ export interface PhysicsTransform {
   rotation: PhysicsQuaternion;
 }
 
+/** Floats per body: px, py, pz, qx, qy, qz, qw */
+export const PHYSICS_TRANSFORM_STRIDE = 7;
+
 export interface PhysicsSnapshot {
   sequence: number;
 
+  /** Simulation time in seconds */
   simulationTime: number;
 
-  transforms: PhysicsTransform[];
+  /** One body ID per body */
+  ids: Uint32Array<ArrayBuffer>;
+
+  /** PHYSICS_TRANSFORM_STRIDE floats per body, same order as ids */
+  transforms: Float32Array<ArrayBuffer>;
 }
 
 export interface PhysicsBodyProperties {

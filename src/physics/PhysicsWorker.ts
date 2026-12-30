@@ -50,7 +50,8 @@ export class PhysicsWorkerRuntime {
 
   constructor(
     private readonly send: (
-      response: PhysicsWorkerResponse
+      response: PhysicsWorkerResponse,
+      transfer?: Transferable[]
     ) => void
   ) {}
 
@@ -66,7 +67,12 @@ export class PhysicsWorkerRuntime {
           message:
             error instanceof Error
               ? error.message
-              : String(error)
+              : String(error),
+
+          sequence:
+            message.type === "step"
+              ? message.sequence
+              : undefined
         });
       });
   }
@@ -206,15 +212,21 @@ export class PhysicsWorkerRuntime {
             this.simulationTime
           );
 
-        this.send({
-          type: "stepComplete",
+        this.send(
+          {
+            type: "stepComplete",
 
-          sequence: message.sequence,
+            sequence: message.sequence,
 
-          snapshot,
+            snapshot,
 
-          collisions
-        });
+            collisions
+          },
+          [
+            snapshot.ids.buffer,
+            snapshot.transforms.buffer
+          ]
+        );
 
         break;
       }
@@ -281,7 +293,7 @@ export class PhysicsWorkerRuntime {
     this.bodies?.dispose();
 
     if (this.world && this.contacts) {
-        this.contacts.dispose();
+      this.contacts.dispose();
     }
 
     this.world?.dispose();

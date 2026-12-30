@@ -12,8 +12,8 @@ const workerScope =
   self as DedicatedWorkerGlobalScope;
 
 const runtime = new PhysicsWorkerRuntime(
-  (response) => {
-    workerScope.postMessage(response);
+  (response, transfer = []) => {
+    workerScope.postMessage(response, transfer);
   }
 );
 
