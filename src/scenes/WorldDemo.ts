@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Engine } from '../core/Engine';
 import { PhysicsLayers, type PhysicsBodyId } from '../physics';
-import { WorldManager } from '../world';
+import { PlayerController, WorldManager } from '../world';
 
 export interface WorldDemoHandle {
   update(deltaSeconds: number): void;
@@ -16,23 +16,17 @@ const PRESET_SEEDS = [
 ] as const;
 
 /**
- * Initial procedural fantasy landscape demonstration for Sub-Chat 03.
+ * Rich Donghua Xianxia World Demonstration with TWO modes:
+ * 1. Free Overview Mode (default): OrbitControls + WASD pan over the entire world
+ * 2. Player Mode (press `M`): Top-back chase camera behind the hanfu cultivator
+ *    with `WASD` movement, `Shift` sprint, `Space` jump, and mouse-drag orbit!
  *
- * Features:
- * - Multi-chunk LOD terrain with rolling hills, ridged peaks, and valleys
- * - Multiple distinguishable biomes blended continuously across elevation/climate
- * - Instanced trees, bushes, grass, rocks, ruins, pillars, and shrines
- * - Sea plane, carved lake basins, and meandering downhill rivers
- * - Minimal Physics v1 demonstration: dynamic jade orb resting on a flat static
- *   collision pad positioned on the terrain (explicitly separate from visual
- *   terrain mesh because JoltPhysics v1 does not support heightfield/mesh shapes).
- *
- * Controls:
- * - Mouse drag / wheel: Orbit & zoom camera
- * - W/A/S/D or Arrow keys: Fly/pan exploration target horizontally
+ * Hotkeys:
+ * - M: Toggle Overview Mode <-> Player Mode
+ * - L: Cycle lighting mood (Golden Hour / Blue Hour / Shanshui / Night Qi)
  * - V: Toggle terrain wireframe
  * - N: Cycle world seed
- * - R: Reset camera & physics orb
+ * - R: Reset view / player position
  */
 export function createWorldDemo(engine: Engine): WorldDemoHandle {
   const scene = engine.sceneManager.scene;
@@ -40,24 +34,6 @@ export function createWorldDemo(engine: Engine): WorldDemoHandle {
   const controls = engine.cameraManager.controls;
   const physics = engine.physicsManager;
 
-  // Semi-realistic Donghua misty daylight atmosphere
-  scene.background = new THREE.Color(0x9fc2d9);
-  scene.fog = new THREE.FogExp2(0x9fc2d9, 0.0038);
-
-  const hemi = new THREE.HemisphereLight(0xd8ecff, 0x564b3b, 1.35);
-  const sun = new THREE.DirectionalLight(0xffe7bf, 2.8);
-  sun.position.set(110, 145, 70);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
-  sun.shadow.camera.near = 20;
-  sun.shadow.camera.far = 360;
-  sun.shadow.camera.left = -120;
-  sun.shadow.camera.right = 120;
-  sun.shadow.camera.top = 120;
-  sun.shadow.camera.bottom = -120;
-  scene.add(hemi, sun);
-
-  // Initialize procedural world
   let seedIndex = 0;
   const world = new WorldManager({
     config: {
@@ -75,46 +51,60 @@ export function createWorldDemo(engine: Engine): WorldDemoHandle {
       }
     },
     assetManager: engine.assetManager,
-    physicsManager: physics
+    physicsManager: physics,
+    camera,
+    enablePlanarReflection: true
   });
 
   world.initialize(scene, 0, 0);
 
-  // Expand OrbitControls for large landscape exploration
+  // Stylized Donghua cultivator avatar for Player Mode
+  const player = new PlayerController(world.materials);
+  const spawnGround = world.sampleWalkableHeight(0, 22);
+  player.teleport(0, spawnGround, 22);
+  scene.add(player.group);
+  world.atmosphere?.setupMaterial(world.materials.hanfuOuter);
+
+  // Camera overview configuration
   controls.maxDistance = 320;
   controls.minDistance = 4;
   controls.maxPolarAngle = Math.PI * 0.49;
 
+  let playerMode = false;
+
+  const setPlayerMode = (enabled: boolean): void => {
+    playerMode = enabled;
+    player.setActive(enabled);
+    controls.enabled = !enabled;
+    if (!enabled) {
+      controls.target.set(player.position.x, player.position.y + 3, player.position.z);
+      controls.update();
+    }
+  };
+
   const resetCamera = (): void => {
-    const targetY = Math.max(world.config.seaLevel + 2, world.sampleHeight(0, 0));
-    controls.target.set(0, targetY + 4, 0);
-    camera.position.set(58, targetY + 44, 78);
-    controls.update();
+    const gy = world.sampleWalkableHeight(0, 22);
+    player.teleport(0, gy, 22);
+    if (!playerMode) {
+      controls.target.set(0, gy + 5, -6);
+      camera.position.set(54, gy + 38, 72);
+      controls.update();
+    }
   };
   resetCamera();
 
-  // Simplified Physics v1 demonstration pad + dynamic jade sphere
-  // (Kept decoupled from terrain mesh because Physics v1 supports primitives only)
-  const padGeo = new THREE.CylinderGeometry(3.2, 3.6, 0.8, 16);
-  const padMat = new THREE.MeshStandardMaterial({ color: 0x9aa09a, roughness: 0.85 });
-  const orbGeo = new THREE.SphereGeometry(0.85, 20, 14);
-  const orbMat = new THREE.MeshStandardMaterial({
-    color: 0x4fd1b5,
-    emissive: 0x164e44,
-    emissiveIntensity: 0.45,
-    roughness: 0.25,
-    metalness: 0.15
-  });
-
-  const padY = Math.max(world.config.seaLevel + 2.5, world.sampleHeight(0, 0));
-  const padMesh = new THREE.Mesh(padGeo, padMat);
-  padMesh.position.set(0, padY - 0.4, 0);
+  // Optional minimal Physics v1 demonstration pad + dynamic jade orb
+  const padGeo = new THREE.CylinderGeometry(2.6, 3.0, 0.7, 16);
+  const orbGeo = new THREE.SphereGeometry(0.7, 20, 14);
+  const padY = world.sampleWalkableHeight(18, 22);
+  const padMesh = new THREE.Mesh(padGeo, world.materials.stone);
+  padMesh.position.set(18, padY - 0.35, 22);
   padMesh.receiveShadow = true;
   padMesh.castShadow = true;
   scene.add(padMesh);
 
-  const orbMesh = new THREE.Mesh(orbGeo, orbMat);
-  orbMesh.position.set(0, padY + 4.5, 0);
+  const orbMesh = new THREE.Mesh(orbGeo, world.materials.jade);
+  orbMesh.position.set(18, padY + 4.5, 22);
   orbMesh.castShadow = true;
   scene.add(orbMesh);
 
@@ -125,8 +115,8 @@ export function createWorldDemo(engine: Engine): WorldDemoHandle {
       {
         motionType: 'static',
         layer: PhysicsLayers.STATIC,
-        shape: { type: 'cylinder', halfHeight: 0.4, radius: 3.4 },
-        position: [0, padY - 0.4, 0],
+        shape: { type: 'cylinder', halfHeight: 0.35, radius: 2.8 },
+        position: [18, padY - 0.35, 22],
         material: { friction: 0.8, restitution: 0.2 }
       },
       padMesh
@@ -136,18 +126,18 @@ export function createWorldDemo(engine: Engine): WorldDemoHandle {
       {
         motionType: 'dynamic',
         layer: PhysicsLayers.DYNAMIC,
-        shape: { type: 'sphere', radius: 0.85 },
-        position: [0, padY + 4.5, 0],
+        shape: { type: 'sphere', radius: 0.7 },
+        position: [18, padY + 4.5, 22],
         mass: 2,
         material: { friction: 0.4, restitution: 0.45 }
       },
       orbMesh
     );
   } catch {
-    // Allow running visual world even if physics worker is not yet ready
+    // Allow running visual world even if physics worker is unavailable
   }
 
-  // Lightweight overlay showing world seed, chunk/instance stats, and controls
+  // On-screen HUD showing mode, mood, seed, world telemetry & controls
   const hud = document.createElement('div');
   hud.style.cssText =
     'position:fixed;bottom:10px;left:10px;background:#10151bd9;color:#e6f0f5;' +
@@ -157,7 +147,18 @@ export function createWorldDemo(engine: Engine): WorldDemoHandle {
   const keys = new Set<string>();
   const onKeyDown = (e: KeyboardEvent): void => {
     keys.add(e.code);
+    if (e.code === 'Space' && playerMode) {
+      e.preventDefault();
+    }
     if (e.repeat) return;
+
+    if (e.code === 'KeyM') {
+      setPlayerMode(!playerMode);
+    }
+
+    if (e.code === 'KeyL') {
+      world.cycleLightingMood();
+    }
 
     if (e.code === 'KeyV') {
       world.setWireframe(!world.config.wireframe);
@@ -166,14 +167,14 @@ export function createWorldDemo(engine: Engine): WorldDemoHandle {
     if (e.code === 'KeyN') {
       seedIndex = (seedIndex + 1) % PRESET_SEEDS.length;
       world.regenerate({ seed: PRESET_SEEDS[seedIndex] }, camera.position.x, camera.position.z);
-      const nextY = Math.max(world.config.seaLevel + 2.5, world.sampleHeight(0, 0));
-      padMesh.position.set(0, nextY - 0.4, 0);
+      const nextY = world.sampleWalkableHeight(18, 22);
+      padMesh.position.set(18, nextY - 0.35, 22);
       if (padBodyId !== undefined) {
-        physics.updateBody(padBodyId, { position: [0, nextY - 0.4, 0] });
+        physics.updateBody(padBodyId, { position: [18, nextY - 0.35, 22] });
       }
       if (orbBodyId !== undefined) {
         physics.updateBody(orbBodyId, {
-          position: [0, nextY + 4.5, 0],
+          position: [18, nextY + 4.5, 22],
           linearVelocity: [0, 0, 0],
           angularVelocity: [0, 0, 0],
           active: true
@@ -185,9 +186,8 @@ export function createWorldDemo(engine: Engine): WorldDemoHandle {
     if (e.code === 'KeyR') {
       resetCamera();
       if (orbBodyId !== undefined) {
-        const y = padMesh.position.y + 4.9;
         physics.updateBody(orbBodyId, {
-          position: [0, y, 0],
+          position: [18, padMesh.position.y + 4.9, 22],
           linearVelocity: [0, 0, 0],
           angularVelocity: [0, 0, 0],
           active: true
@@ -209,53 +209,66 @@ export function createWorldDemo(engine: Engine): WorldDemoHandle {
 
   return {
     update(deltaSeconds: number): void {
-      // Smooth horizontal WASD/Arrow exploration panning
-      const moveSpeed = 52 * deltaSeconds;
-      if (keys.size > 0) {
-        camera.getWorldDirection(forward);
-        forward.y = 0;
-        if (forward.lengthSq() > 1e-6) {
-          forward.normalize();
-        }
-        right.crossVectors(forward, camera.up).normalize();
+      if (playerMode) {
+        player.update(deltaSeconds, keys, camera, (x, z) =>
+          world.sampleWalkableHeight(x, z)
+        );
+      } else {
+        // Free Overview Mode horizontal WASD/Arrow panning
+        const moveSpeed = 54 * deltaSeconds;
+        if (keys.size > 0) {
+          camera.getWorldDirection(forward);
+          forward.y = 0;
+          if (forward.lengthSq() > 1e-6) {
+            forward.normalize();
+          }
+          right.crossVectors(forward, camera.up).normalize();
 
-        let mx = 0;
-        let mz = 0;
-        if (keys.has('KeyW') || keys.has('ArrowUp')) {
-          mx += forward.x * moveSpeed;
-          mz += forward.z * moveSpeed;
+          let mx = 0;
+          let mz = 0;
+          if (keys.has('KeyW') || keys.has('ArrowUp')) {
+            mx += forward.x * moveSpeed;
+            mz += forward.z * moveSpeed;
+          }
+          if (keys.has('KeyS') || keys.has('ArrowDown')) {
+            mx -= forward.x * moveSpeed;
+            mz -= forward.z * moveSpeed;
+          }
+          if (keys.has('KeyD') || keys.has('ArrowRight')) {
+            mx += right.x * moveSpeed;
+            mz += right.z * moveSpeed;
+          }
+          if (keys.has('KeyA') || keys.has('ArrowLeft')) {
+            mx -= right.x * moveSpeed;
+            mz -= right.z * moveSpeed;
+          }
+          if (mx !== 0 || mz !== 0) {
+            camera.position.x += mx;
+            camera.position.z += mz;
+            controls.target.x += mx;
+            controls.target.z += mz;
+          }
         }
-        if (keys.has('KeyS') || keys.has('ArrowDown')) {
-          mx -= forward.x * moveSpeed;
-          mz -= forward.z * moveSpeed;
-        }
-        if (keys.has('KeyD') || keys.has('ArrowRight')) {
-          mx += right.x * moveSpeed;
-          mz += right.z * moveSpeed;
-        }
-        if (keys.has('KeyA') || keys.has('ArrowLeft')) {
-          mx -= right.x * moveSpeed;
-          mz -= right.z * moveSpeed;
-        }
-        if (mx !== 0 || mz !== 0) {
-          camera.position.x += mx;
-          camera.position.z += mz;
-          controls.target.x += mx;
-          controls.target.z += mz;
-        }
+        // Keep player grounded cleanly even while viewing in Overview Mode
+        player.update(deltaSeconds, new Set(), camera, (x, z) =>
+          world.sampleWalkableHeight(x, z)
+        );
       }
 
       world.update(deltaSeconds, camera.position);
 
       hudTimer += deltaSeconds;
-      if (hudTimer >= 0.25) {
+      if (hudTimer >= 0.2) {
         hudTimer = 0;
         const d = world.getDiagnostics();
+        const moodLabel = world.atmosphere?.currentMood.label ?? 'Default';
         hud.textContent =
-          `World Seed: ${d.seed}\n` +
-          `Chunks: ${d.loadedChunks} loaded | ${d.queuedChunks} queued | Center (${d.cameraChunk.cx}, ${d.cameraChunk.cz})\n` +
-          `Instances: ${d.activeInstances} | Water features: ${d.waterFeatures}\n` +
-          `WASD/Arrows: Pan | Drag/Wheel: Orbit | V: Wireframe | N: Seed | R: Reset`;
+          `Mode: ${playerMode ? 'PLAYER (Top-Back)' : 'OVERVIEW (Free)'}  |  Mood: ${moodLabel}\n` +
+          `Seed: ${d.seed}  |  Chunks: ${d.loadedChunks}  |  Instances: ${d.activeInstances}\n` +
+          `M: Toggle Mode | L: Mood | V: Wireframe | N: Seed | R: Reset\n` +
+          (playerMode
+            ? `WASD: Move | Shift: Sprint | Space: Jump | Drag: Orbit Behind`
+            : `WASD/Arrows: Pan | Drag/Wheel: Orbit & Zoom`);
       }
     },
 
@@ -279,12 +292,10 @@ export function createWorldDemo(engine: Engine): WorldDemoHandle {
         }
       }
 
-      scene.remove(padMesh, orbMesh, hemi, sun);
+      player.dispose();
+      scene.remove(padMesh, orbMesh);
       padGeo.dispose();
-      padMat.dispose();
       orbGeo.dispose();
-      orbMat.dispose();
-      sun.dispose();
       world.dispose();
     }
   };

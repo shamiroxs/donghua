@@ -72,3 +72,26 @@ export { WaterManager } from './water/WaterManager';
 export { LakeGenerator } from './water/LakeGenerator';
 export { RiverGenerator } from './water/RiverGenerator';
 export type { LakeDefinition, RiverDefinition, RiverPoint, WaterFeatureSummary } from './water/WaterTypes';
+
+export { ProceduralTextureBank, type ProceduralTextureSet } from './materials/ProceduralTextures';
+export { MaterialLibrary } from './materials/MaterialLibrary';
+export {
+  AtmosphereSystem,
+  LIGHTING_MOODS,
+  type LightingMoodId,
+  type LightingMoodPreset
+} from './materials/AtmosphereSystem';
+export {
+  createDonghuaUniforms,
+  applyDonghuaEffects,
+  createWaterShader,
+  type DonghuaShaderUniforms,
+  type DonghuaEffectOptions
+} from './materials/ShaderEffects';
+
+export { ArchitecturePrimitives } from './architecture/ArchitecturePrimitives';
+export { SettlementManager } from './architecture/SettlementManager';
+export { BambooGroveManager } from './vegetation/BambooGroveManager';
+export { AmbientLifeManager } from './life/AmbientLifeManager';
+export { PlayerController } from './player/PlayerController';
+

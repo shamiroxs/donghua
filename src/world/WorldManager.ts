@@ -1,11 +1,17 @@
 import * as THREE from 'three';
 import type { AssetManager } from '../core/AssetManager';
 import { PhysicsLayers, type PhysicsBodyId, type PhysicsManager } from '../physics';
+import { SettlementManager } from './architecture/SettlementManager';
+import { AmbientLifeManager } from './life/AmbientLifeManager';
+import { AtmosphereSystem, type LightingMoodPreset } from './materials/AtmosphereSystem';
+import { MaterialLibrary } from './materials/MaterialLibrary';
+import { createDonghuaUniforms, type DonghuaShaderUniforms } from './materials/ShaderEffects';
 import { EnvironmentPropManager } from './props/EnvironmentPropManager';
 import { TerrainChunk } from './terrain/TerrainChunk';
 import { TerrainLOD } from './terrain/TerrainLOD';
 import { TerrainMaterial } from './terrain/TerrainMaterial';
 import { TerrainMeshBuilder } from './terrain/TerrainMeshBuilder';
+import { BambooGroveManager } from './vegetation/BambooGroveManager';
 import { VegetationManager } from './vegetation/VegetationManager';
 import { WaterManager } from './water/WaterManager';
 import type { WorldChunk } from './WorldChunk';
@@ -20,26 +26,29 @@ export interface WorldManagerOptions {
   config?: WorldConfigOverrides;
   assetManager?: AssetManager;
   physicsManager?: PhysicsManager;
+  camera?: THREE.PerspectiveCamera;
+  enablePlanarReflection?: boolean;
 }
 
 /**
- * Top-level runtime coordinator integrating procedural world generation with
- * Engine Core v1's SceneManager, AssetManager, and Physics Module v1.
- *
- * Physics v1 compatibility notes:
- * - JoltPhysics v1 exposes ONLY box, sphere, capsule, and cylinder shapes.
- * - Heightfield, triangle mesh, convex hull, raycasts, and sensors are NOT supported.
- * - Therefore visual terrain remains strictly independent of physics.
- * - When `physics.mode` is `'flat_ground_plane'` or `'coarse_chunk_boxes'`,
- *   this manager creates lightweight static box proxies via `PhysicsManager.createBody()`
- *   and removes them cleanly on chunk unload or disposal.
+ * Top-level runtime coordinator integrating procedural world generation,
+ * PBR/normal/AO/emissive materials, height fog, volumetric mist, CSM shadows,
+ * planar-reflection caustic water, Donghua districts, bamboo groves, ambient
+ * life, and Engine Core v1 + Physics Module v1.
  */
 export class WorldManager {
   readonly root = new THREE.Group();
   readonly events = new WorldEventBus();
+  readonly sharedUniforms: DonghuaShaderUniforms;
+  readonly materials: MaterialLibrary;
+  readonly settlements: SettlementManager;
+  readonly bambooGroves: BambooGroveManager;
+  readonly ambientLife: AmbientLifeManager;
 
   config: WorldConfig;
   generator: WorldGenerator;
+  atmosphere?: AtmosphereSystem;
+
   private lod: TerrainLOD;
   private readonly terrainMaterial: TerrainMaterial;
   private readonly meshBuilder = new TerrainMeshBuilder();
@@ -49,6 +58,8 @@ export class WorldManager {
   private chunkManager: WorldChunkManager;
 
   private readonly physicsManager?: PhysicsManager;
+  private readonly camera?: THREE.PerspectiveCamera;
+  private readonly enablePlanarReflection: boolean;
   private flatGroundBodyId?: PhysicsBodyId;
   private initialized = false;
   private disposed = false;
@@ -56,31 +67,70 @@ export class WorldManager {
   constructor(options: WorldManagerOptions = {}) {
     this.config = createWorldConfig(options.config);
     this.physicsManager = options.physicsManager;
+    this.camera = options.camera;
+    this.enablePlanarReflection = options.enablePlanarReflection ?? true;
 
     this.root.name = 'donghua_world_root';
+    this.sharedUniforms = createDonghuaUniforms();
     this.generator = new WorldGenerator(this.config);
+    this.materials = new MaterialLibrary(this.sharedUniforms, this.generator.seeds.rootSeed);
+    this.settlements = new SettlementManager(this.materials);
+    this.bambooGroves = new BambooGroveManager(this.materials);
+    this.ambientLife = new AmbientLifeManager(this.materials);
+
     this.lod = new TerrainLOD(this.config.lod);
-    this.terrainMaterial = new TerrainMaterial(this.config.wireframe);
+    this.terrainMaterial = new TerrainMaterial(
+      this.config.wireframe,
+      this.materials.textures.terrainDetail,
+      this.sharedUniforms
+    );
     this.vegetationManager = new VegetationManager(options.assetManager);
     this.propManager = new EnvironmentPropManager(options.assetManager);
 
     const searchRadius = this.config.chunkSize * (this.config.streaming.viewRadius + 0.5);
-    this.waterManager = new WaterManager(this.config.water, searchRadius);
+    this.waterManager = new WaterManager(
+      this.config.water,
+      searchRadius,
+      this.sharedUniforms,
+      this.materials.textures.caustics,
+      this.enablePlanarReflection
+    );
     this.chunkManager = this.createChunkManager();
 
     this.root.add(this.chunkManager.group);
     this.root.add(this.waterManager.group);
+    this.root.add(this.settlements.group);
+    this.root.add(this.bambooGroves.group);
+    this.root.add(this.ambientLife.group);
   }
 
   /**
-   * Initializes water features, registers terrain carving modifiers, builds
-   * optional static physics proxy, and preloads chunks around the start position.
+   * Initializes atmosphere (CSM + sky + volumetric fog), water features,
+   * settlement flattening pads, chunks, bamboo groves, and ambient life.
    */
   initialize(scene: THREE.Scene, focusX = 0, focusZ = 0): void {
     this.assertAlive();
     if (this.initialized) {
       return;
     }
+
+    // Atmosphere & Cascaded Shadow Maps
+    this.atmosphere = new AtmosphereSystem(
+      scene,
+      this.camera,
+      this.sharedUniforms,
+      this.materials.textures.softParticle
+    );
+    this.materials.registerWithCSM((m) => this.atmosphere?.setupMaterial(m));
+    this.atmosphere.setupMaterial(this.terrainMaterial.material);
+    this.materials.setMoodLanternIntensity(this.atmosphere.currentMood.lanternMultiplier);
+
+    // Register terrain flattening for settlements BEFORE water/chunks generate
+    const flattenMod = this.settlements.prepareLayout(
+      this.generator.terrain,
+      this.config.seaLevel
+    );
+    this.generator.terrain.addHeightModifier(flattenMod);
 
     const summary = this.waterManager.generate(
       this.generator.seeds,
@@ -91,6 +141,19 @@ export class WorldManager {
       riverCount: summary.rivers.length
     });
 
+    this.settlements.buildDistricts(this.generator.terrain, this.config.seaLevel);
+    this.bambooGroves.generate(
+      this.generator.seeds,
+      this.generator.terrain,
+      this.config.seaLevel,
+      (wx, wz) => this.settlements.isInsideSettlement(wx, wz) || this.waterManager.isWaterAt(wx, wz)
+    );
+    this.ambientLife.populate(
+      this.generator.seeds,
+      this.generator.terrain,
+      this.config.seaLevel
+    );
+
     this.setupFlatPhysicsProxyIfEnabled();
     this.chunkManager.preloadAround(focusX, focusZ);
     scene.add(this.root);
@@ -99,9 +162,16 @@ export class WorldManager {
     this.events.emit('worldInitialized', this.getDiagnostics());
   }
 
+  /** Cycles through Golden Hour -> Blue Hour -> Shanshui -> Night Qi lighting moods. */
+  cycleLightingMood(): LightingMoodPreset | undefined {
+    if (!this.atmosphere) return undefined;
+    const mood = this.atmosphere.cycleMood();
+    this.materials.setMoodLanternIntensity(mood.lanternMultiplier);
+    return mood;
+  }
+
   /**
-   * Rebuilds the entire world with a new seed or config overrides while preserving
-   * the attached scene graph node and shared materials.
+   * Rebuilds the entire world with a new seed or config overrides.
    */
   regenerate(overrides: WorldConfigOverrides, focusX = 0, focusZ = 0): void {
     this.assertAlive();
@@ -135,11 +205,23 @@ export class WorldManager {
     this.waterManager.dispose();
 
     const searchRadius = this.config.chunkSize * (this.config.streaming.viewRadius + 0.5);
-    this.waterManager = new WaterManager(this.config.water, searchRadius);
+    this.waterManager = new WaterManager(
+      this.config.water,
+      searchRadius,
+      this.sharedUniforms,
+      this.materials.textures.caustics,
+      this.enablePlanarReflection
+    );
     this.chunkManager = this.createChunkManager();
 
     this.root.add(this.chunkManager.group);
     this.root.add(this.waterManager.group);
+
+    const flattenMod = this.settlements.prepareLayout(
+      this.generator.terrain,
+      this.config.seaLevel
+    );
+    this.generator.terrain.addHeightModifier(flattenMod);
 
     const summary = this.waterManager.generate(
       this.generator.seeds,
@@ -150,24 +232,50 @@ export class WorldManager {
       riverCount: summary.rivers.length
     });
 
+    this.settlements.buildDistricts(this.generator.terrain, this.config.seaLevel);
+    this.bambooGroves.generate(
+      this.generator.seeds,
+      this.generator.terrain,
+      this.config.seaLevel,
+      (wx, wz) => this.settlements.isInsideSettlement(wx, wz) || this.waterManager.isWaterAt(wx, wz)
+    );
+    this.ambientLife.populate(
+      this.generator.seeds,
+      this.generator.terrain,
+      this.config.seaLevel
+    );
+
     this.setupFlatPhysicsProxyIfEnabled();
     this.chunkManager.preloadAround(focusX, focusZ);
 
     this.events.emit('worldRegenerated', this.getDiagnostics());
   }
 
-  /** Updates streaming chunks, LOD levels, and lightweight water shimmer. */
+  /** Updates streaming chunks, LOD, water, atmosphere, settlements, bamboo, and ambient life. */
   update(deltaSeconds: number, cameraPosition: THREE.Vector3): void {
     if (!this.initialized || this.disposed) {
       return;
     }
+    this.atmosphere?.update(deltaSeconds, cameraPosition);
     this.chunkManager.update(cameraPosition.x, cameraPosition.z);
     this.waterManager.update(deltaSeconds);
+    this.settlements.update(deltaSeconds);
+    this.bambooGroves.update(deltaSeconds);
+    this.ambientLife.update(deltaSeconds);
   }
 
-  /** Samples final terrain height (including water carving) at world XZ. */
+  /** Samples final terrain height (including water carving & settlement flattening). */
   sampleHeight(worldX: number, worldZ: number): number {
     return this.generator.terrain.sampleHeight(worldX, worldZ);
+  }
+
+  /** Samples walkable surface height for Player Mode (terrain + settlement plazas/platforms). */
+  sampleWalkableHeight(worldX: number, worldZ: number): number {
+    const ty = this.sampleHeight(worldX, worldZ);
+    return Math.max(
+      this.config.seaLevel,
+      this.settlements.sampleWalkableHeight(worldX, worldZ, ty)
+    );
   }
 
   /** Toggles terrain wireframe display for debugging. */
@@ -192,17 +300,14 @@ export class WorldManager {
     };
   }
 
-  /** Returns the chunk manager for inspection or future tooling. */
   getChunkManager(): WorldChunkManager {
     return this.chunkManager;
   }
 
-  /** Returns the water manager for inspection or future shader upgrades. */
   getWaterManager(): WaterManager {
     return this.waterManager;
   }
 
-  /** Releases all chunk meshes, shared materials/geometries, water, and physics proxies. */
   dispose(): void {
     if (this.disposed) {
       return;
@@ -212,9 +317,14 @@ export class WorldManager {
     this.chunkManager.clear();
     this.removeFlatPhysicsProxy();
     this.waterManager.dispose();
+    this.settlements.dispose();
+    this.bambooGroves.dispose();
+    this.ambientLife.dispose();
     this.vegetationManager.dispose();
     this.propManager.dispose();
     this.terrainMaterial.dispose();
+    this.atmosphere?.dispose();
+    this.materials.dispose();
 
     this.root.parent?.remove(this.root);
     this.root.clear();
@@ -236,6 +346,13 @@ export class WorldManager {
       }
     );
   }
+
+  private isBlockedForFoliage = (worldX: number, worldZ: number): boolean => {
+    return (
+      this.waterManager.isWaterAt(worldX, worldZ) ||
+      this.settlements.isInsideSettlement(worldX, worldZ)
+    );
+  };
 
   private buildChunk(chunk: WorldChunk, lod: number): void {
     const res = this.lod.getResolution(lod);
@@ -269,7 +386,6 @@ export class WorldManager {
     );
     chunk.setTerrain(terrainChunk);
 
-    // Record dominant biome at chunk center for metadata and diagnostics
     const center = chunkToWorldCenter(chunk.coord.cx, chunk.coord.cz, this.config.chunkSize);
     const centerSample = this.generator.terrain.sampleSurface(center.x, center.z);
     chunk.dominantBiome = this.generator.biomes.classifyWorld(
@@ -280,13 +396,13 @@ export class WorldManager {
       this.config.seaLevel
     ).biome.id;
 
-    // Instanced vegetation
+    // Instanced vegetation (keeps village/city/sect plateaus clear)
     const vegData = this.generator.vegetation.generateChunk(
       chunk.coord.cx,
       chunk.coord.cz,
       this.generator.terrain,
       this.generator.biomes,
-      this.waterManager.isWaterAt
+      this.isBlockedForFoliage
     );
     if (vegData.totalCount > 0) {
       const veg = this.vegetationManager.buildChunkGroup(vegData);
@@ -294,13 +410,13 @@ export class WorldManager {
       chunk.instanceCount += vegData.totalCount;
     }
 
-    // Environmental props (rocks, boulders, pillars, ruins, shrines)
+    // Environmental props (keeps village/city/sect plateaus clear)
     const propData = this.generator.props.generateChunk(
       chunk.coord.cx,
       chunk.coord.cz,
       this.generator.terrain,
       this.generator.biomes,
-      this.waterManager.isWaterAt
+      this.isBlockedForFoliage
     );
     if (propData.totalCount > 0) {
       const props = this.propManager.buildChunkGroup(propData);
