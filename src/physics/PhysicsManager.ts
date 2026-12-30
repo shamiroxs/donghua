@@ -13,6 +13,7 @@ import type {
   PhysicsBodyId,
   PhysicsBodyProperties,
   PhysicsCollisionEvent,
+  PhysicsQuaternion,
   PhysicsVector3
 } from "./PhysicsTypes";
 
@@ -218,6 +219,11 @@ export class PhysicsManager {
     );
   }
 
+  /** Stops syncing the object. The body stays in the world. */
+  disassociateObject(id: PhysicsBodyId): void {
+    this.transforms.remove(id);
+  }
+
   applyForce(
     id: PhysicsBodyId,
     force: PhysicsVector3
@@ -254,6 +260,34 @@ export class PhysicsManager {
       type: "updateBody",
       id,
       properties
+    });
+  }
+
+  /**
+   * Moves a kinematic body to a target during the next step,
+   * so it pushes dynamic bodies. Call once per fixed update.
+   */
+  moveKinematic(
+    id: PhysicsBodyId,
+    position: PhysicsVector3,
+    rotation: PhysicsQuaternion = [0, 0, 0, 1]
+  ): void {
+    this.assertReady();
+
+    this.worker.post({
+      type: "moveKinematic",
+      id,
+      position,
+      rotation
+    });
+  }
+
+  setGravity(gravity: PhysicsVector3): void {
+    this.assertReady();
+
+    this.worker.post({
+      type: "setGravity",
+      gravity
     });
   }
 

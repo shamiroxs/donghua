@@ -18,14 +18,30 @@ import {
   createPhysicsSnapshot
 } from "./PhysicsSnapshot";
 
+import {
+  PHYSICS_LAYER_COUNT
+} from "./PhysicsLayers";
+
 import type {
   PhysicsConfig
 } from "./PhysicsConfig";
 
 import type {
+  PhysicsBodyId,
+  PhysicsQuaternion,
+  PhysicsVector3
+} from "./PhysicsTypes";
+
+import type {
   PhysicsWorkerRequest,
   PhysicsWorkerResponse
 } from "./PhysicsWorkerProtocol";
+
+interface KinematicTarget {
+  position: PhysicsVector3;
+
+  rotation: PhysicsQuaternion;
+}
 
 export class PhysicsWorkerRuntime {
   private world: PhysicsWorld | null = null;
@@ -38,6 +54,14 @@ export class PhysicsWorkerRuntime {
 
   private config:
     PhysicsConfig | null = null;
+
+  /** Targets waiting for the next step */
+  private readonly kinematicTargets =
+    new Map<PhysicsBodyId, KinematicTarget>();
+
+  /** Kinematic bodies moved by the previous step */
+  private readonly movingKinematics =
+    new Set<PhysicsBodyId>();
 
   private simulationTime = 0;
 
@@ -109,6 +133,21 @@ export class PhysicsWorkerRuntime {
 
     switch (message.type) {
       case "createBody": {
+        const layer = message.definition.layer;
+
+        if (
+          layer !== undefined &&
+          (
+            !Number.isInteger(layer) ||
+            layer < 0 ||
+            layer >= PHYSICS_LAYER_COUNT
+          )
+        ) {
+          throw new Error(
+            `Invalid physics layer: ${layer}`
+          );
+        }
+
         const body = this.bodies.create(
           message.definition
         );
@@ -146,6 +185,10 @@ export class PhysicsWorkerRuntime {
           );
         }
 
+        this.kinematicTargets.delete(message.id);
+
+        this.movingKinematics.delete(message.id);
+
         this.send({
           type: "bodyRemoved",
           id: message.id
@@ -178,6 +221,41 @@ export class PhysicsWorkerRuntime {
 
         break;
 
+      case "moveKinematic": {
+        const body = this.bodies.get(message.id);
+
+        if (body?.definition.motionType !== "kinematic") {
+          throw new Error(
+            `Body ${message.id} is not a kinematic body.`
+          );
+        }
+
+        this.kinematicTargets.set(message.id, {
+          position: message.position,
+          rotation: message.rotation
+        });
+
+        break;
+      }
+
+      case "setGravity": {
+        this.world.setGravity(message.gravity);
+
+        // Wake sleeping bodies so they react
+        const bodyInterface =
+          this.world.getBodyInterface();
+
+        for (const body of this.bodies.getAll()) {
+          if (body.definition.motionType === "dynamic") {
+            bodyInterface.ActivateBody(
+              body.getNativeId()
+            );
+          }
+        }
+
+        break;
+      }
+
       case "step": {
         if (
           !Number.isFinite(message.delta) ||
@@ -189,6 +267,8 @@ export class PhysicsWorkerRuntime {
             `Invalid physics delta: ${message.delta}`
           );
         }
+
+        this.applyKinematicTargets(message.delta);
 
         this.contacts.beginStep(
           message.sequence
@@ -231,6 +311,73 @@ export class PhysicsWorkerRuntime {
         break;
       }
     }
+  }
+
+  private applyKinematicTargets(
+    delta: number
+  ): void {
+    if (!this.world || !this.bodies) {
+      return;
+    }
+
+    const Jolt = this.world.jolt;
+
+    const bodyInterface =
+      this.world.getBodyInterface();
+
+    // Stop bodies that received no new target
+    for (const id of this.movingKinematics) {
+      const body = this.bodies.get(id);
+
+      if (!body || this.kinematicTargets.has(id)) {
+        continue;
+      }
+
+      const zero = new Jolt.Vec3(0, 0, 0);
+
+      bodyInterface.SetLinearVelocity(
+        body.getNativeId(),
+        zero
+      );
+
+      bodyInterface.SetAngularVelocity(
+        body.getNativeId(),
+        zero
+      );
+
+      Jolt.destroy(zero);
+    }
+
+    this.movingKinematics.clear();
+
+    for (const [id, target] of this.kinematicTargets) {
+      const body = this.bodies.get(id);
+
+      if (!body) {
+        continue;
+      }
+
+      const position =
+        new Jolt.RVec3(...target.position);
+
+      const rotation =
+        new Jolt.Quat(...target.rotation);
+
+      bodyInterface.MoveKinematic(
+        body.getNativeId(),
+        position,
+        rotation,
+        delta
+      );
+
+      Jolt.destroy(position);
+
+      Jolt.destroy(rotation);
+
+      this.movingKinematics.add(id);
+    }
+
+    this.kinematicTargets.clear();
   }
 
   private async initialize(
@@ -289,6 +436,10 @@ export class PhysicsWorkerRuntime {
     }
 
     this.disposed = true;
+
+    this.kinematicTargets.clear();
+
+    this.movingKinematics.clear();
 
     this.bodies?.dispose();
 

@@ -7,6 +7,7 @@ import type {
   PhysicsBodyId,
   PhysicsBodyProperties,
   PhysicsCollisionEvent,
+  PhysicsQuaternion,
   PhysicsSnapshot,
   PhysicsVector3
 } from "./PhysicsTypes";
@@ -38,6 +39,16 @@ export type PhysicsWorkerRequest =
       type: "updateBody";
       id: PhysicsBodyId;
       properties: PhysicsBodyProperties;
+    }
+  | {
+      type: "moveKinematic";
+      id: PhysicsBodyId;
+      position: PhysicsVector3;
+      rotation: PhysicsQuaternion;
+    }
+  | {
+      type: "setGravity";
+      gravity: PhysicsVector3;
     }
   | {
       type: "step";

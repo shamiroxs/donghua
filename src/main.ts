@@ -1,4 +1,3 @@
-
 import { Engine } from './core/Engine';
 import { createPhysicsDemo } from './scenes/PhysicsDemo';
 
@@ -28,8 +27,8 @@ async function main(): Promise<void> {
       engine.physicsManager
     );
 
-    engine.events.on('frame', ({ alpha }) => {
-      demo?.update(alpha);
+    engine.events.on('fixedUpdate', (deltaSeconds) => {
+      demo?.fixedUpdate(deltaSeconds);
     });
 
     engine.start();

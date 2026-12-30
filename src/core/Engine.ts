@@ -1,4 +1,3 @@
-
 import {
   defaultConfig,
   validateConfig,
@@ -33,7 +32,7 @@ export class Engine {
 
   readonly assetManager = new AssetManager();
 
-  readonly physicsManager = new PhysicsManager();
+  readonly physicsManager: PhysicsManager;
 
   readonly timeManager: TimeManager;
 
@@ -74,6 +73,11 @@ export class Engine {
       this.config.fixedStep,
       this.config.maxFrameDelta
     );
+
+    // Physics uses the same fixed step as the engine
+    this.physicsManager = new PhysicsManager({
+      fixedDelta: this.config.fixedStep
+    });
   }
 
   async initialize(): Promise<void> {

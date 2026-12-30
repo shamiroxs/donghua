@@ -1,5 +1,8 @@
 import type { JoltModule } from "./JoltRuntime";
 import type { PhysicsConfig } from "./PhysicsConfig";
+import type {
+  PhysicsVector3
+} from "./PhysicsTypes";
 
 import {
   PhysicsLayers,
@@ -108,6 +111,21 @@ export class PhysicsWorld {
 
     jolt.destroy(gravity);
   }
+  setGravity(gravity: PhysicsVector3): void {
+  this.assertActive();
+
+  const vector = new this.jolt.Vec3(
+    gravity[0],
+    gravity[1],
+    gravity[2]
+  );
+
+  try {
+    this.physicsSystem.SetGravity(vector);
+  } finally {
+    this.jolt.destroy(vector);
+  }
+}
 
   getBodyInterface() {
     this.assertActive();
