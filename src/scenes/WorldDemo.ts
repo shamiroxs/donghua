@@ -152,6 +152,44 @@ export function createWorldDemo(engine: Engine): WorldDemoHandle {
     'padding:10px 12px;font:12px monospace;white-space:pre;pointer-events:none;border-radius:4px;';
   document.body.append(hud);
 
+  // Fullscreen button
+const fullscreenBtn = document.createElement('button');
+
+fullscreenBtn.innerHTML = '⛶';
+fullscreenBtn.title = 'Toggle Fullscreen';
+
+fullscreenBtn.style.cssText = `
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 10000;
+  width: 44px;
+  height: 44px;
+  border: 1px solid rgba(255,255,255,0.25);
+  border-radius: 10px;
+  background: rgba(16,21,27,0.85);
+  color: white;
+  font-size: 26px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+`;
+
+fullscreenBtn.addEventListener('click', async () => {
+  try {
+    if (!document.fullscreenElement) {
+      await document.documentElement.requestFullscreen();
+    } else {
+      await document.exitFullscreen();
+    }
+  } catch (error) {
+    console.error('Fullscreen failed:', error);
+  }
+});
+
+document.body.append(fullscreenBtn);
+
   const keys = new Set<string>();
   const onKeyDown = (e: KeyboardEvent): void => {
     keys.add(e.code);
@@ -282,7 +320,7 @@ export function createWorldDemo(engine: Engine): WorldDemoHandle {
           `Seed: ${d.seed}  |  Chunks: ${d.loadedChunks}  |  Instances: ${d.activeInstances}\n` +
           `M: Toggle Mode | L: Mood | V: Wireframe | N: Seed | R: Reset\n` +
           (playerMode
-            ? `WASD: Move | Shift: Sprint | Space: Jump | F: Attack | Q: Block | C: Meditate | K: Die | Drag: Orbit | Click: Fullscreen (Esc exits)`
+            ? `WASD: Move | Shift: Sprint | Space: Jump | F: Attack | Q: Block | C: Meditate | K: Die | Drag: Orbit | Fullscreen: Top Right`
             : `WASD/Arrows: Pan | Drag/Wheel: Orbit & Zoom`);
       }
     },
@@ -291,6 +329,7 @@ export function createWorldDemo(engine: Engine): WorldDemoHandle {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       hud.remove();
+      fullscreenBtn.remove();
 
       if (orbBodyId !== undefined) {
         try {

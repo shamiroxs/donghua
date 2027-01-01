@@ -70,18 +70,8 @@ export class PlayerController {
   };
 
   private readonly onMouseUp = (): void => {
-    const clicked = this.isDragging && this.dragDistance < 5;
-    this.isDragging = false;
-    if (!this.active || !clicked) return;
-
-    // A click (not a drag) enters fullscreen and captures the mouse.
-    if (!document.fullscreenElement) {
-      void document.documentElement.requestFullscreen().catch(() => {});
-    }
-    if (!document.pointerLockElement) {
-      void Promise.resolve(document.body.requestPointerLock()).catch(() => {});
-    }
-  };
+  this.isDragging = false;
+};
 
   private look(dx: number, dy: number): void {
     this.camYaw -= dx * 0.0065;
