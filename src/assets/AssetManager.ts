@@ -10,6 +10,7 @@ import { AssetLoaderRegistry } from './loaders/AssetLoader';
 import { GLTFAssetLoader } from './loaders/GLTFAssetLoader';
 import { TextureAssetLoader } from './loaders/TextureAssetLoader';
 import { ModelInstance, type InstanceOptions } from './ModelInstance';
+import { assertNoCycles } from './AssetDependencyGraph';
 
 export class AssetManager {
   readonly registry = new AssetRegistry();
@@ -89,8 +90,15 @@ export class AssetManager {
 
   unloadUnused(): number {
     let count = 0;
-    for (const key of [...this.cache.entries.keys()]) {
-      if (this.evict(key)) count++;
+    let removed = true;
+    while (removed) {
+      removed = false;
+      for (const key of [...this.cache.entries.keys()]) {
+        if (this.evict(key)) {
+          count++;
+          removed = true;
+        }
+      }
     }
     this.events.emit('cacheCleared', { count });
     return count;
@@ -104,6 +112,7 @@ export class AssetManager {
     for (const entry of this.cache.entries.values()) {
       if (entry.asset) this.cache.destroy(entry.asset);
     }
+    this.loaders.dispose();
     this.cache.entries.clear();
     this.events.emit('cacheCleared', { count });
     this.events.clear();
@@ -113,10 +122,25 @@ export class AssetManager {
     return JSON.stringify([d.type, d.url, d.texture ?? null]);
   }
 
+    private async loadDependencies(definition: AssetDefinition, entry: CacheEntry): Promise<void> {
+    await Promise.all((definition.dependencies ?? []).map(async (ref) => {
+      const { entry: dependency } = await this.acquire(ref);
+      if (entry.dead) dependency.refs--;
+      else entry.deps.push(dependency);
+    }));
+  }
+
+  private release(entry: CacheEntry): void {
+    entry.dead = true;
+    for (const dependency of entry.deps) dependency.refs--;
+    entry.deps = [];
+  }
+
   private evict(key: string): boolean {
     const entry = this.cache.entries.get(key);
     if (!entry || entry.refs > 0) return false;
     this.cache.entries.delete(key);
+    this.release(entry);
     // A pending load is disposed by its own completion handler.
     if (entry.asset) this.cache.destroy(entry.asset);
     this.events.emit('unloaded', { id: entry.id, url: entry.url });
@@ -136,16 +160,17 @@ export class AssetManager {
       throw new AssetError('unsupported', definition.id, `No loader for ${definition.type}`);
     }
 
+    assertNoCycles(ref, this.registry);
     const { id, url } = definition;
-    const entry: CacheEntry = { id, url, refs: 0, promise: undefined as never };
+    const entry: CacheEntry = { id, url, refs: 0, deps: [], promise: undefined as never };
     this.cache.entries.set(key, entry);
     this.events.emit('loadStarted', { id, url, complete: false });
 
-    entry.promise = loader
-      .load(definition, (loadedBytes, totalBytes) => {
+    entry.promise = this.loadDependencies(definition, entry)
+      .then(() => loader.load(definition, (loadedBytes, totalBytes) => {
         this.progress?.(url, loadedBytes, totalBytes ?? 0);
         this.events.emit('loadProgress', { id, url, loadedBytes, totalBytes, complete: false });
-      })
+      }))
       .then(
         (asset) => {
           if (this.cache.entries.get(key) !== entry) {
@@ -159,6 +184,7 @@ export class AssetManager {
         },
         (cause: unknown) => {
           if (this.cache.entries.get(key) === entry) this.cache.entries.delete(key);
+          this.release(entry);
           const error = new AssetError('load-failed', id, `Failed to load ${url}`, { cause });
           this.events.emit('loadFailed', { id, url, error });
           throw error;

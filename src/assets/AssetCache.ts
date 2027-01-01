@@ -7,6 +7,8 @@ export interface CacheEntry {
   refs: number;
   promise: Promise<LoadedAsset>;
   asset?: LoadedAsset;
+  deps: CacheEntry[];
+  dead?: boolean;
 }
 
 export class AssetCache {

@@ -59,11 +59,13 @@ export function createWorldDemo(engine: Engine): WorldDemoHandle {
   world.initialize(scene, 0, 0);
 
   // Stylized Donghua cultivator avatar for Player Mode
-  const player = new PlayerController(world.materials);
+    const player = new PlayerController();
+  void player.load(engine.assetManager).catch((e) => console.error('Hero failed to load', e));
+
   const spawnGround = world.sampleWalkableHeight(0, 22);
   player.teleport(0, spawnGround, 22);
   scene.add(player.group);
-  world.atmosphere?.setupMaterial(world.materials.hanfuOuter);
+  //world.atmosphere?.setupMaterial(world.materials.hanfuOuter);
 
   // Camera overview configuration
   controls.maxDistance = 320;
@@ -267,7 +269,7 @@ export function createWorldDemo(engine: Engine): WorldDemoHandle {
           `Seed: ${d.seed}  |  Chunks: ${d.loadedChunks}  |  Instances: ${d.activeInstances}\n` +
           `M: Toggle Mode | L: Mood | V: Wireframe | N: Seed | R: Reset\n` +
           (playerMode
-            ? `WASD: Move | Shift: Sprint | Space: Jump | Drag: Orbit Behind`
+            ? `WASD: Move | Shift: Sprint | Space: Jump | F: Attack | Q: Block | C: Meditate | K: Die | Drag: Orbit`
             : `WASD/Arrows: Pan | Drag/Wheel: Orbit & Zoom`);
       }
     },
