@@ -45,30 +45,52 @@ export class PlayerController {
   private readonly forward = new THREE.Vector3();
   private readonly right = new THREE.Vector3();
 
+    private dragDistance = 0;
+
   private readonly onMouseDown = (e: MouseEvent): void => {
-    if (!this.active) return;
+    if (!this.active || e.button !== 0) return;
     this.isDragging = true;
+    this.dragDistance = 0;
     this.lastMouseX = e.clientX;
     this.lastMouseY = e.clientY;
   };
 
   private readonly onMouseMove = (e: MouseEvent): void => {
-    if (!this.active || !this.isDragging) return;
-    this.camYaw -= (e.clientX - this.lastMouseX) * 0.0065;
-    this.camPitch = THREE.MathUtils.clamp(
-      this.camPitch + (e.clientY - this.lastMouseY) * 0.005, 0.18, 1.18
-    );
-    this.lastMouseX = e.clientX;
-    this.lastMouseY = e.clientY;
+    if (!this.active) return;
+    if (document.pointerLockElement) {
+      this.look(e.movementX, e.movementY);
+    } else if (this.isDragging && !document.fullscreenElement) {
+      const dx = e.clientX - this.lastMouseX;
+      const dy = e.clientY - this.lastMouseY;
+      this.lastMouseX = e.clientX;
+      this.lastMouseY = e.clientY;
+      this.dragDistance += Math.abs(dx) + Math.abs(dy);
+      this.look(dx, dy);
+    }
   };
 
   private readonly onMouseUp = (): void => {
+    const clicked = this.isDragging && this.dragDistance < 5;
     this.isDragging = false;
+    if (!this.active || !clicked) return;
+
+    // A click (not a drag) enters fullscreen and captures the mouse.
+    if (!document.fullscreenElement) {
+      void document.documentElement.requestFullscreen().catch(() => {});
+    }
+    if (!document.pointerLockElement) {
+      void Promise.resolve(document.body.requestPointerLock()).catch(() => {});
+    }
   };
+
+  private look(dx: number, dy: number): void {
+    this.camYaw -= dx * 0.0065;
+    this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.005, 0.18, 1.18);
+  }
 
   private readonly onWheel = (e: WheelEvent): void => {
     if (!this.active) return;
-    this.camDistance = THREE.MathUtils.clamp(this.camDistance + e.deltaY * 0.006, 4, 26);
+    this.camDistance = THREE.MathUtils.clamp(this.camDistance + e.deltaY * 0.006, 2, 26);
   };
 
   constructor() {
@@ -112,6 +134,8 @@ export class PlayerController {
       }
       this.actions.set(source.name, action);
     }
+    this.actions.get('Meditate')?.setEffectiveTimeScale(0.1);
+    
     this.actions.get('Attack')?.setEffectiveTimeScale(2);
     this.group.add(model);
     this.play('Idle');
@@ -140,7 +164,10 @@ export class PlayerController {
 
   setActive(active: boolean): void {
     this.active = active;
-    if (!active) this.isDragging = false;
+    if (active) return;
+    this.isDragging = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
   }
 
   /** Also revives the hero. */

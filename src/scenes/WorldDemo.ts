@@ -6,6 +6,7 @@ import { PlayerController, WorldManager } from '../world';
 export interface WorldDemoHandle {
   update(deltaSeconds: number): void;
   dispose(): void;
+  ready: Promise<void>;
 }
 
 const PRESET_SEEDS = [
@@ -60,7 +61,12 @@ export function createWorldDemo(engine: Engine): WorldDemoHandle {
 
   // Stylized Donghua cultivator avatar for Player Mode
     const player = new PlayerController();
-  void player.load(engine.assetManager).catch((e) => console.error('Hero failed to load', e));
+    const heroLoad = player.load(engine.assetManager).catch((e) => console.error('Hero failed to load', e));
+
+  let resolveWorld!: () => void;
+  const worldReady = new Promise<void>((resolve) => (resolveWorld = resolve));
+  let lastChunks = 0;
+  let stableFrames = 0;
 
   const spawnGround = world.sampleWalkableHeight(0, 22);
   player.teleport(0, spawnGround, 22);
@@ -210,6 +216,7 @@ export function createWorldDemo(engine: Engine): WorldDemoHandle {
   let hudTimer = 0;
 
   return {
+        ready: Promise.all([heroLoad, worldReady]).then(() => undefined),
     update(deltaSeconds: number): void {
       if (playerMode) {
         player.update(deltaSeconds, keys, camera, (x, z) =>
@@ -258,6 +265,12 @@ export function createWorldDemo(engine: Engine): WorldDemoHandle {
       }
 
       world.update(deltaSeconds, camera.position);
+            if (stableFrames < 30) {
+        const chunks = world.getDiagnostics().loadedChunks;
+        stableFrames = chunks > 0 && chunks === lastChunks ? stableFrames + 1 : 0;
+        lastChunks = chunks;
+        if (stableFrames === 30) resolveWorld();
+      }
 
       hudTimer += deltaSeconds;
       if (hudTimer >= 0.2) {
@@ -269,7 +282,7 @@ export function createWorldDemo(engine: Engine): WorldDemoHandle {
           `Seed: ${d.seed}  |  Chunks: ${d.loadedChunks}  |  Instances: ${d.activeInstances}\n` +
           `M: Toggle Mode | L: Mood | V: Wireframe | N: Seed | R: Reset\n` +
           (playerMode
-            ? `WASD: Move | Shift: Sprint | Space: Jump | F: Attack | Q: Block | C: Meditate | K: Die | Drag: Orbit`
+            ? `WASD: Move | Shift: Sprint | Space: Jump | F: Attack | Q: Block | C: Meditate | K: Die | Drag: Orbit Drag: Orbit | Click: Fullscreen (Esc exits)`
             : `WASD/Arrows: Pan | Drag/Wheel: Orbit & Zoom`);
       }
     },
