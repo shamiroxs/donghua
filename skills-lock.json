@@ -1,0 +1,110 @@
+{
+  "skills": {
+    "threejs-asset-loading": {
+      "commit": "f6292c626723823964d6f2297dd975ac23883d57",
+      "computedHash": "cc0e72c85b45690ea8a6b5560a93e9239cb4902bec4c1614201795101176fecc",
+      "skillPath": "skills/threejs-asset-loading/SKILL.md",
+      "source": "marginsystems/threejs-game-rendering",
+      "sourceType": "github"
+    },
+    "threejs-cad-machinery": {
+      "commit": "f6292c626723823964d6f2297dd975ac23883d57",
+      "computedHash": "4a304cf78ba9a32c6e1fef1c17158efa3c0ea88d9f14c56d287f409604b144fe",
+      "skillPath": "skills/threejs-cad-machinery/SKILL.md",
+      "source": "marginsystems/threejs-game-rendering",
+      "sourceType": "github"
+    },
+    "threejs-character-animation": {
+      "commit": "f6292c626723823964d6f2297dd975ac23883d57",
+      "computedHash": "b17811985658158912881ba9b0f8a7f335381824a91491c559e560d45fa73f05",
+      "skillPath": "skills/threejs-character-animation/SKILL.md",
+      "source": "marginsystems/threejs-game-rendering",
+      "sourceType": "github"
+    },
+    "threejs-contact-rigging": {
+      "commit": "f6292c626723823964d6f2297dd975ac23883d57",
+      "computedHash": "a00cf757dd051075acb2912738ffbce012e35a3871dc6d4282f8458b6b637282",
+      "skillPath": "skills/threejs-contact-rigging/SKILL.md",
+      "source": "marginsystems/threejs-game-rendering",
+      "sourceType": "github"
+    },
+    "threejs-debugging": {
+      "commit": "f6292c626723823964d6f2297dd975ac23883d57",
+      "computedHash": "ccb5fb737766bcebb02be28f6423925b497f7c225fb0e972966514512db68e2f",
+      "skillPath": "skills/threejs-debugging/SKILL.md",
+      "source": "marginsystems/threejs-game-rendering",
+      "sourceType": "github"
+    },
+    "threejs-game-loop": {
+      "commit": "f6292c626723823964d6f2297dd975ac23883d57",
+      "computedHash": "35b4b149f5c7fc45751b48758b15b554cab2288770822ceb01f963b3daf67056",
+      "skillPath": "skills/threejs-game-loop/SKILL.md",
+      "source": "marginsystems/threejs-game-rendering",
+      "sourceType": "github"
+    },
+    "threejs-game-rendering": {
+      "commit": "f6292c626723823964d6f2297dd975ac23883d57",
+      "computedHash": "bb396c65fb80243885321539da04e4ffa25fd08d5e7b975adbe6851bb2800c61",
+      "skillPath": "skills/threejs-game-rendering/SKILL.md",
+      "source": "marginsystems/threejs-game-rendering",
+      "sourceType": "github"
+    },
+    "threejs-input-handling": {
+      "commit": "f6292c626723823964d6f2297dd975ac23883d57",
+      "computedHash": "2076eaa586c9a53c46e5895d8c84875ea07012a2e4c45068ddba169d09226a01",
+      "skillPath": "skills/threejs-input-handling/SKILL.md",
+      "source": "marginsystems/threejs-game-rendering",
+      "sourceType": "github"
+    },
+    "threejs-multiplayer-sync": {
+      "commit": "f6292c626723823964d6f2297dd975ac23883d57",
+      "computedHash": "322a68264c80ffbc172b88551fe9eccad1e2729622cc35bdf84b4888d84ab7e6",
+      "skillPath": "skills/threejs-multiplayer-sync/SKILL.md",
+      "source": "marginsystems/threejs-game-rendering",
+      "sourceType": "github"
+    },
+    "threejs-performance": {
+      "commit": "f6292c626723823964d6f2297dd975ac23883d57",
+      "computedHash": "b798d73399dc48bca88ef95ded8998a74ac1eecbd0819e98ae0bf64abb4462fb",
+      "skillPath": "skills/threejs-performance/SKILL.md",
+      "source": "marginsystems/threejs-game-rendering",
+      "sourceType": "github"
+    },
+    "threejs-photogrammetry": {
+      "commit": "f6292c626723823964d6f2297dd975ac23883d57",
+      "computedHash": "8e45ffddfed32aa325545ba1b06313a47ce9df944852236e5baf6def439588b8",
+      "skillPath": "skills/threejs-photogrammetry/SKILL.md",
+      "source": "marginsystems/threejs-game-rendering",
+      "sourceType": "github"
+    },
+    "threejs-physics-collisions": {
+      "commit": "f6292c626723823964d6f2297dd975ac23883d57",
+      "computedHash": "3a7800e577854310a43617ac1a027bfd4b7a0275e8127019d793a27744d123b7",
+      "skillPath": "skills/threejs-physics-collisions/SKILL.md",
+      "source": "marginsystems/threejs-game-rendering",
+      "sourceType": "github"
+    },
+    "threejs-polyhaven-sky": {
+      "commit": "f6292c626723823964d6f2297dd975ac23883d57",
+      "computedHash": "343e524eb596a7a88ee3c2d3f0ed6bef864f55a1627807ac1397f48d584395d3",
+      "skillPath": "skills/threejs-polyhaven-sky/SKILL.md",
+      "source": "marginsystems/threejs-game-rendering",
+      "sourceType": "github"
+    },
+    "threejs-simready": {
+      "commit": "f6292c626723823964d6f2297dd975ac23883d57",
+      "computedHash": "1fc5474111563f4e50b087328143a12104e980548048b5e1b2389c58f61921bb",
+      "skillPath": "skills/threejs-simready/SKILL.md",
+      "source": "marginsystems/threejs-game-rendering",
+      "sourceType": "github"
+    },
+    "threejs-strict-typescript": {
+      "commit": "f6292c626723823964d6f2297dd975ac23883d57",
+      "computedHash": "977e8ec99c48ace216b058a42b39d5e29ec4721576ebd925b3fc445801db3d6c",
+      "skillPath": "skills/threejs-strict-typescript/SKILL.md",
+      "source": "marginsystems/threejs-game-rendering",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
