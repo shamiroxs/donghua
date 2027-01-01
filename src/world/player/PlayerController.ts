@@ -85,7 +85,7 @@ export class PlayerController {
 
   private look(dx: number, dy: number): void {
     this.camYaw -= dx * 0.0065;
-    this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.005, 0.18, 1.18);
+    this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.005, -0.3, 1.18);
   }
 
   private readonly onWheel = (e: WheelEvent): void => {

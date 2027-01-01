@@ -282,7 +282,7 @@ export function createWorldDemo(engine: Engine): WorldDemoHandle {
           `Seed: ${d.seed}  |  Chunks: ${d.loadedChunks}  |  Instances: ${d.activeInstances}\n` +
           `M: Toggle Mode | L: Mood | V: Wireframe | N: Seed | R: Reset\n` +
           (playerMode
-            ? `WASD: Move | Shift: Sprint | Space: Jump | F: Attack | Q: Block | C: Meditate | K: Die | Drag: Orbit Drag: Orbit | Click: Fullscreen (Esc exits)`
+            ? `WASD: Move | Shift: Sprint | Space: Jump | F: Attack | Q: Block | C: Meditate | K: Die | Drag: Orbit | Click: Fullscreen (Esc exits)`
             : `WASD/Arrows: Pan | Drag/Wheel: Orbit & Zoom`);
       }
     },
