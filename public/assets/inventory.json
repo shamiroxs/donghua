@@ -6,14 +6,15 @@
       "category": "player",
       "file": "hero.glb",
       "actions": {
-        "idle": "Idle",
         "walk": "Slow_Run",
         "run": "Run",
         "jump": "Jump",
-        "attack": "Attack",
         "block": "Block",
         "meditate": "Meditate",
-        "death": "Death"
+        "death": "Death",
+        "attack": "Attack",
+        "door": "Idle",
+        "idle": "door"
       }
     },
     {
