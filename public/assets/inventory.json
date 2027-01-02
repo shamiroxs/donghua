@@ -4,7 +4,17 @@
       "id": "hero",
       "name": "Hero",
       "category": "player",
-      "file": "hero.glb"
+      "file": "hero.glb",
+      "actions": {
+        "idle": "Idle",
+        "walk": "Slow_Run",
+        "run": "Run",
+        "jump": "Jump",
+        "attack": "Attack",
+        "block": "Block",
+        "meditate": "Meditate",
+        "death": "Death"
+      }
     },
     {
       "id": "old_man",
@@ -19,5 +29,6 @@
       "file": "animations/door.glb",
       "hips": 92.6611557006836
     }
-  ]
+  ],
+  "actions": []
 }
