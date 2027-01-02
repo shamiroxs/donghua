@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Engine } from '../core/Engine';
 import { PhysicsLayers, type PhysicsBodyId } from '../physics';
 import { PlayerController, WorldManager } from '../world';
+import { CollisionWorld } from '../world/collision/CollisionWorld';
 
 export interface WorldDemoHandle {
   update(deltaSeconds: number): void;
@@ -71,6 +72,14 @@ export function createWorldDemo(engine: Engine): WorldDemoHandle {
   const spawnGround = world.sampleWalkableHeight(0, 22);
   player.teleport(0, spawnGround, 22);
   scene.add(player.group);
+
+    const collision = new CollisionWorld();
+  const head = new THREE.Vector3();
+  player.group.userData.noCollide = true;
+  world.ambientLife.group.userData.noCollide = true;
+  const ground = (x: number, z: number): number =>
+    Math.max(world.sampleWalkableHeight(x, z), collision.groundY(x, z, player.position.y));
+
   //world.atmosphere?.setupMaterial(world.materials.hanfuOuter);
 
   // Camera overview configuration
@@ -198,6 +207,8 @@ document.body.append(fullscreenBtn);
     }
     if (e.repeat) return;
 
+    if (e.code === 'KeyE' && playerMode) collision.toggleDoor(player.position);
+
     if (e.code === 'KeyM') {
       setPlayerMode(!playerMode);
     }
@@ -256,10 +267,13 @@ document.body.append(fullscreenBtn);
   return {
         ready: Promise.all([heroLoad, worldReady]).then(() => undefined),
     update(deltaSeconds: number): void {
+            collision.update(deltaSeconds, scene, player.position);
       if (playerMode) {
-        player.update(deltaSeconds, keys, camera, (x, z) =>
-          world.sampleWalkableHeight(x, z)
-        );
+        player.update(deltaSeconds, keys, camera, ground);
+        collision.resolve(player.position);
+        player.group.position.copy(player.position);
+        head.copy(player.position).y += 1.6;
+        collision.clipCamera(head, camera);
       } else {
         // Free Overview Mode horizontal WASD/Arrow panning
         const moveSpeed = 54 * deltaSeconds;
@@ -297,9 +311,7 @@ document.body.append(fullscreenBtn);
           }
         }
         // Keep player grounded cleanly even while viewing in Overview Mode
-        player.update(deltaSeconds, new Set(), camera, (x, z) =>
-          world.sampleWalkableHeight(x, z)
-        );
+        player.update(deltaSeconds, new Set(), camera, ground);
       }
 
       world.update(deltaSeconds, camera.position);
@@ -318,7 +330,7 @@ document.body.append(fullscreenBtn);
         hud.textContent =
           `Mode: ${playerMode ? 'PLAYER (Top-Back)' : 'OVERVIEW (Free)'}  |  Mood: ${moodLabel}\n` +
           `Seed: ${d.seed}  |  Chunks: ${d.loadedChunks}  |  Instances: ${d.activeInstances}\n` +
-          `M: Toggle Mode | L: Mood | V: Wireframe | N: Seed | R: Reset\n` +
+          `M: Toggle Mode | L: Mood | V: Wireframe | N: Seed | R: Reset | E: Door\n` +
           (playerMode
             ? `WASD: Move | Shift: Sprint | Space: Jump | F: Attack | Q: Block | C: Meditate | K: Die | Drag: Orbit | Fullscreen: Top Right`
             : `WASD/Arrows: Pan | Drag/Wheel: Orbit & Zoom`);
