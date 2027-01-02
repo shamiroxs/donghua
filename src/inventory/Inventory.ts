@@ -17,8 +17,24 @@ function bonesOf(root: THREE.Object3D): Map<string, THREE.Object3D> {
   return map;
 }
 
+/** Combined rest rotation of all parents of a node. */
+function parentRotation(node: THREE.Object3D): THREE.Quaternion {
+  const q = new THREE.Quaternion();
+  for (let p = node.parent; p; p = p.parent) q.premultiply(p.quaternion);
+  return q;
+}
+
+function rotateTrack(track: THREE.KeyframeTrack, rotation: THREE.Quaternion): void {
+  const isQuat = track.name.endsWith('.quaternion');
+  const q = new THREE.Quaternion();
+  const v = new THREE.Vector3();
+  for (let i = 0; i < track.values.length; i += isQuat ? 4 : 3) {
+    if (isQuat) q.fromArray(track.values, i).premultiply(rotation).toArray(track.values, i);
+    else v.fromArray(track.values, i).applyQuaternion(rotation).toArray(track.values, i);
+  }
+}
 /** Renames tracks to the model's bones and reports bones the model lacks. */
-function retarget(clip: THREE.AnimationClip, sourceHips: number, bones: Map<string, THREE.Object3D>) {
+function retarget(clip: THREE.AnimationClip, sourceHips: number, bones: Map<string, THREE.Object3D>, toLocal = true) {
   const tracks: THREE.KeyframeTrack[] = [];
   const missing = new Set<string>();
   for (const source of clip.tracks) {
@@ -31,6 +47,7 @@ function retarget(clip: THREE.AnimationClip, sourceHips: number, bones: Map<stri
     if (prop !== 'quaternion' && !(prop === 'position' && key(node) === 'hips')) continue;
     const track = source.clone();
     track.name = `${bone.name}.${prop}`;
+    if (toLocal && key(node) === 'hips') rotateTrack(track, parentRotation(bone).invert());
     if (prop === 'position' && sourceHips > 0) {
       const ratio = bone.position.length() / sourceHips;
       track.values = track.values.map((v) => v * ratio);
@@ -518,7 +535,15 @@ export class Inventory {
     const password = id && prompt('Upload password');
     if (!id || !password) return this.say('', 'info');
 
-    const clip = retarget(source, 0, bones).clip;
+        const upright = source.clone();
+    root.traverse((o) => {
+      if (key(o.name) !== 'hips') return;
+      for (const track of upright.tracks) {
+        if (key(track.name.split('.')[0]) === 'hips' && !track.name.endsWith('.scale'))
+          rotateTrack(track, parentRotation(o));
+      }
+    });
+    const clip = retarget(upright, 0, bones, false).clip;
     clip.name = id;
     clip.optimize();
     const skeleton = new THREE.Group();
