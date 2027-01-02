@@ -1,0 +1,4 @@
+{
+  "models": [{ "id": "hero", "name": "Hero", "category": "player", "file": "hero.glb" }],
+  "animations": []
+}
