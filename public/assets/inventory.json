@@ -13,8 +13,7 @@
         "meditate": "Meditate",
         "death": "Death",
         "attack": "Attack",
-        "door": "Idle",
-        "idle": "door"
+        "idle": "Idle"
       }
     },
     {
