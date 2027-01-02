@@ -4,14 +4,26 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { ensurePavilionStyles } from './pavilionTheme';
+import { actionList, clipsFor, keyFor, loadManifest, sharedClips, type Manifest, type ModelEntry } from './actions';
+type AnimEntry = Manifest['animations'][number];
 
-interface ModelEntry { id: string; name: string; category: string; file: string }
-interface AnimEntry { id: string; file: string; hips: number }
+// Shared palette tokens for Inventory & ControlsPanel
+const THEME = {
+  surface: 'linear-gradient(180deg,rgba(15,24,29,0.96),rgba(9,15,19,0.98))',
+  card: 'rgba(12,21,26,0.78)',
+  goldBorder: 'rgba(214,178,110,0.35)',
+  jadeBorder: 'rgba(114,230,204,0.65)',
+  jadeGlow: 'rgba(72,214,185,0.16)',
+  text: '#e9f4ef',
+  muted: 'rgba(233,244,239,0.62)',
+  gold: '#f1deb0'
+};
 
 const BASE = `${import.meta.env.BASE_URL}assets/`;
 const key = (name: string) => name.replace(/^mixamorig\d*:?/i, '').toLowerCase();
 
-function bonesOf(root: THREE.Object3D): Map<string, THREE.Object3D> {
+export function bonesOf(root: THREE.Object3D): Map<string, THREE.Object3D> {
   const map = new Map<string, THREE.Object3D>();
   root.traverse((o) => { if ((o as THREE.Bone).isBone) map.set(key(o.name), o); });
   return map;
@@ -34,7 +46,7 @@ function rotateTrack(track: THREE.KeyframeTrack, rotation: THREE.Quaternion): vo
   }
 }
 /** Renames tracks to the model's bones and reports bones the model lacks. */
-function retarget(clip: THREE.AnimationClip, sourceHips: number, bones: Map<string, THREE.Object3D>, toLocal = true) {
+export function retarget(clip: THREE.AnimationClip, sourceHips: number, bones: Map<string, THREE.Object3D>, toLocal = true) {
   const tracks: THREE.KeyframeTrack[] = [];
   const missing = new Set<string>();
   for (const source of clip.tracks) {
@@ -97,7 +109,9 @@ export class Inventory {
   private embedded: THREE.AnimationClip[] = [];
   private entries: ModelEntry[] = [];
   private anims: AnimEntry[] = [];
-  private clips = new Map<string, THREE.AnimationClip>();
+private clips = sharedClips;
+  private manifest?: Manifest;
+  private readonly table = document.createElement('div');
   private request = 0;
   private lastW = 0;
   private lastH = 0;
@@ -117,7 +131,7 @@ export class Inventory {
     }
   };
 
-  constructor(private readonly onOpen: () => void) {
+  constructor(private readonly onOpen: () => void, private readonly onChange: () => void) {
     this.loader.setDRACOLoader(this.draco);
     this.scene.fog = new THREE.FogExp2(0x091116, 0.045);
     this.setupLights();
@@ -210,7 +224,8 @@ export class Inventory {
       'background:rgba(255,210,138,0.08);border:1px solid rgba(255,210,138,0.25);color:#ffd89b;display:none'
     ].join(';');
 
-    side.append(header, this.models, add, file, this.list, this.status);
+    this.table.style.cssText = 'max-height:45%;overflow:auto;font-size:12px';
+    side.append(header, this.models, add, file, this.list, this.table, this.status);
     this.backdrop.append(this.modal);
     this.modal.append(this.view, side);
     document.body.append(this.button, this.backdrop);
@@ -409,7 +424,8 @@ export class Inventory {
 
     if (this.entries.length) return;
     try {
-      const data = await (await fetch(`${BASE}inventory.json`, { cache: 'no-store' })).json();
+    const data = await loadManifest();
+      this.manifest = data;
       this.entries = data.models;
       this.anims = data.animations;
       this.models.replaceChildren(...this.entries.map((m) => new Option(`${m.name} · ${m.category}`, m.id)));
@@ -481,6 +497,7 @@ export class Inventory {
       if (!result.missing.length && result.clip.tracks.length) clips.push(result.clip);
     }
     if (request !== this.request) return;
+    this.renderActions(clips.map((c) => c.name.replace(' (shared)', '')));
     this.activeClipButton = undefined;
     this.list.replaceChildren(...clips.map((c) => {
       const btn = this.makeButton(`▶ ${c.name}`, () => this.play(c, btn), 'clip');
@@ -489,6 +506,109 @@ export class Inventory {
     if (clips[0] && this.list.firstElementChild instanceof HTMLButtonElement) {
       this.play(clips[0], this.list.firstElementChild);
     }
+  }
+
+  private renderActions(names: string[]): void {
+  ensurePavilionStyles();
+  const data = this.manifest!;
+  const model = this.entries.find((m) => m.id === this.models.value)!;
+  const map = clipsFor(model);
+  const available = new Set(names);
+  const allActions = actionList(data);
+  const mappedCount = allActions.filter((a) => Boolean(map[a.id])).length;
+
+  const card = document.createElement('div');
+  card.className = 'dp-assign-card';
+
+  const head = document.createElement('div');
+  head.className = 'dp-head';
+  const title = document.createElement('span');
+  title.className = 'dp-title';
+  title.textContent = 'Action Bindings';
+  const count = document.createElement('span');
+  count.className = 'dp-sub';
+  count.textContent = `${mappedCount}/${allActions.length} mapped`;
+  head.append(title, count);
+
+  const rowsWrap = document.createElement('div');
+  rowsWrap.className = 'dp-scroll';
+  rowsWrap.style.maxHeight = '210px';
+
+  for (const a of allActions) {
+    const assigned = map[a.id] ?? '';
+    const missing = Boolean(assigned) && !available.has(assigned);
+
+    const row = document.createElement('div');
+    row.className = `dp-assign-row${missing ? ' is-missing' : ''}`;
+
+    const label = document.createElement('span');
+    label.className = 'dp-action-name';
+    label.textContent = a.name;
+    label.title = missing ? `Clip "${assigned}" not found on this model` : a.name;
+
+    const badge = document.createElement('span');
+    badge.className = 'dp-pill-badge';
+    badge.textContent = keyFor(a) || '—';
+
+    const select = document.createElement('select');
+    select.className = 'dp-select';
+    select.append(new Option('— none —', ''), ...names.map((n) => new Option(n)));
+    if (missing) select.append(new Option(`${assigned} (missing)`, assigned));
+    select.value = assigned;
+    select.onchange = () => {
+      for (const id in map) if (map[id] === select.value) delete map[id];
+      if (select.value) map[a.id] = select.value;
+      else delete map[a.id];
+      model.actions = map;
+      this.onChange();
+      this.renderActions(names);
+    };
+
+    row.append(label, badge, select);
+    rowsWrap.append(row);
+  }
+
+  const used = new Set(Object.values(map));
+  const free = names.filter((n) => !used.has(n)).join(', ') || 'none';
+  const caption = document.createElement('div');
+  caption.className = 'dp-sub';
+  caption.textContent = `Unassigned clips: ${free}`;
+
+  const footer = document.createElement('div');
+  footer.className = 'dp-footer';
+
+  const add = document.createElement('button');
+  add.className = 'dp-btn';
+  add.textContent = '+ Action';
+  add.onclick = () => {
+    const name = prompt('Action name')?.trim();
+    const id = name?.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    if (!name || !id || actionList(data).some((a) => a.id === id)) return;
+    (data.actions ??= []).push({ id, name, key: '' });
+    this.onChange();
+    this.renderActions(names);
+  };
+
+  const save = document.createElement('button');
+  save.className = 'dp-btn is-primary';
+  save.textContent = 'Save assignments';
+  save.onclick = () => void this.save();
+
+  footer.append(add, save);
+  card.append(head, rowsWrap, caption, footer);
+  this.table.replaceChildren(card);
+}
+
+  private async save(): Promise<void> {
+    const password = prompt('Upload password');
+    if (!password) return;
+    const data = this.manifest!;
+    const assignments = Object.fromEntries(data.models.filter((m) => m.actions).map((m) => [m.id, m.actions]));
+    const r = await fetch('/api/save-actions', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password, actions: data.actions ?? [], assignments })
+    });
+    this.say(r.ok ? 'Saved.' : (await r.json()).error, r.ok ? 'ok' : 'err');
   }
 
   private play(clip: THREE.AnimationClip, btn?: HTMLButtonElement): void {
@@ -566,6 +686,7 @@ export class Inventory {
 
     this.anims.push(body);
     this.clips.set(id, clip);
+    this.onChange();
     await this.refresh();
     this.say('Saved. Live for everyone after Vercel redeploys.\nIf it looks twisted, re-download it from Mixamo using this model.', 'ok');
   }

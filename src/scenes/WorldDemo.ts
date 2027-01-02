@@ -4,6 +4,7 @@ import { PhysicsLayers, type PhysicsBodyId } from '../physics';
 import { PlayerController, WorldManager } from '../world';
 import { CollisionWorld } from '../world/collision/CollisionWorld';
 import { Inventory } from '../inventory/Inventory';
+import { ControlsPanel } from '../inventory/ControlsPanel';
 
 export interface WorldDemoHandle {
   update(deltaSeconds: number): void;
@@ -89,7 +90,8 @@ export function createWorldDemo(engine: Engine): WorldDemoHandle {
   controls.maxPolarAngle = Math.PI * 0.49;
 
   let playerMode = false;
-  const inventory = new Inventory(() => keys.clear());
+  const inventory = new Inventory(() => keys.clear(), () => void player.configure());
+  const controlsPanel = new ControlsPanel(() => void player.configure());
 
   const setPlayerMode = (enabled: boolean): void => {
     playerMode = enabled;
@@ -215,7 +217,7 @@ document.body.append(fullscreenBtn);
     }
     if (e.repeat) return;
 
-    if (e.code === 'KeyE' && playerMode) collision.toggleDoor(player.position);
+    if (e.code === player.keyFor('door') && playerMode) collision.toggleDoor(player.position);
 
     if (e.code === 'KeyM') {
       setPlayerMode(!playerMode);
@@ -350,6 +352,7 @@ document.body.append(fullscreenBtn);
       window.removeEventListener('keyup', onKeyUp);
       hud.remove();
       inventory.dispose();
+      controlsPanel.dispose();
       fullscreenBtn.remove();
 
       if (orbBodyId !== undefined) {

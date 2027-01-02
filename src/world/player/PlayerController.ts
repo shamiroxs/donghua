@@ -2,12 +2,16 @@ import * as THREE from 'three';
 import type { AssetManager } from '../../core/AssetManager';
 import type { ModelInstance } from '../../assets/ModelInstance';
 
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { actionList, clipsFor, keyFor, loadManifest, sharedClips } from '../../inventory/actions';
+import { bonesOf, retarget } from '../../inventory/Inventory';
+
 const HERO_URL = `${import.meta.env.BASE_URL}assets/hero.glb`;
 const HERO_HEIGHT = 2.1;
 const RUN_SPEED = 6;
 const SPRINT_SPEED = 11;
 
-type Clip = 'Idle' | 'Slow_Run' | 'Run' | 'Jump' | 'Attack' | 'Block' | 'Death' | 'Meditate';
+//type Clip = 'Idle' | 'Slow_Run' | 'Run' | 'Jump' | 'Attack' | 'Block' | 'Death' | 'Meditate';
 
 /**
  * Third-person hero. WASD move, Shift sprint, Space jump, F attack,
@@ -20,6 +24,10 @@ export class PlayerController {
   private instance?: ModelInstance;
   private mixer?: THREE.AnimationMixer;
   private readonly actions = new Map<string, THREE.AnimationAction>();
+  private sources: readonly THREE.AnimationClip[] = [];
+  private bones = new Map<string, THREE.Object3D>();
+  private bind: Record<string, string> = {};
+  private emote = '';
   private current?: THREE.AnimationAction;
 
   private velocityY = 0;
@@ -122,18 +130,9 @@ export class PlayerController {
     });
 
     this.mixer = new THREE.AnimationMixer(model);
-    for (const source of instance.animations) {
-      const clip = source.name === 'Jump' ? this.lockHips(source) : source;
-      const action = this.mixer.clipAction(clip);
-      if (['Jump', 'Attack', 'Death'].includes(source.name)) {
-        action.setLoop(THREE.LoopOnce, 1);
-        action.clampWhenFinished = true;
-      }
-      this.actions.set(source.name, action);
-    }
-    this.actions.get('Meditate')?.setEffectiveTimeScale(0.1);
-    
-    this.actions.get('Attack')?.setEffectiveTimeScale(2);
+    this.sources = instance.animations;
+    this.bones = bonesOf(model); // before adding to group
+    await this.configure();
     this.group.add(model);
     this.play('Idle');
   }
@@ -150,11 +149,41 @@ export class PlayerController {
     return clip;
   }
 
-  private play(name: Clip): void {
-    const next = this.actions.get(name);
+  keyFor(id: string): string { return this.bind[id] ?? ''; }
+
+  /** Re-reads assignments and keys. */
+  async configure(): Promise<void> {
+    const data = await loadManifest();
+    this.bind = Object.fromEntries(actionList(data).map((a) => [a.id, keyFor(a)]));
+    const model = data.models.find((m) => m.id === 'hero');
+    if (!model || !this.mixer) return;
+    const next = new Map<string, THREE.AnimationAction>();
+    for (const [id, name] of Object.entries(clipsFor(model))) {
+      let clip = this.sources.find((c) => c.name === name);
+      const anim = data.animations.find((a) => a.id === name);
+      if (!clip && anim) {
+        let raw = sharedClips.get(name);
+        if (!raw) {
+          raw = (await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}assets/${anim.file}`).catch(() => undefined))?.animations[0];
+          if (raw) sharedClips.set(name, raw);
+        }
+        if (raw) clip = retarget(raw, anim.hips, this.bones).clip;
+      }
+      if (clip) next.set(id, this.mixer.clipAction(id === 'jump' ? this.lockHips(clip) : clip));
+    }
+    this.mixer.stopAllAction();
+    this.current = undefined;
+    this.actions.clear();
+    next.forEach((action, id) => this.actions.set(id, action));
+  }
+
+  private play(id: string): void {
+    const next = this.actions.get(id);
     if (!next || next === this.current) return;
-    const timeScale = next.getEffectiveTimeScale() || 1;
-    next.reset().setEffectiveTimeScale(timeScale).setEffectiveWeight(1).fadeIn(0.18).play();
+    const once = !['idle', 'walk', 'run', 'block', 'meditate'].includes(id);
+    next.reset().setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
+    next.clampWhenFinished = once;
+    next.setEffectiveTimeScale(id === 'meditate' ? 0.1 : id === 'attack' ? 2 : 1).setEffectiveWeight(1).fadeIn(0.18).play();
     this.current?.fadeOut(0.18);
     this.current = next;
   }
@@ -195,17 +224,20 @@ export class PlayerController {
     let blocking = false;
 
     if (this.active && !this.dead) {
-      if (pressed('KeyK')) {
+      if (pressed(this.bind.death)) {
         this.dead = true;
         this.attacking = this.meditating = false;
       } else {
-        blocking = keys.has('KeyQ') && !this.jumping;
-        if (pressed('KeyF') && !this.jumping && !blocking) {
+        blocking = keys.has(this.bind.block) && !this.jumping;
+        if (pressed(this.bind.attack) && !this.jumping && !blocking) {
           this.attacking = true;
           this.meditating = false;
         }
-        if (pressed('KeyC') && !this.jumping) this.meditating = !this.meditating;
-        if (keys.has('Space') && !blocking) this.jump();
+        if (pressed(this.bind.meditate) && !this.jumping) this.meditating = !this.meditating;
+        const custom = Object.keys(this.bind).find((id) =>
+          (id === 'door' || !['run', 'jump', 'attack', 'block', 'meditate', 'death'].includes(id)) && pressed(this.bind[id]));
+        if (custom && this.actions.has(custom)) this.emote = custom;
+        if (keys.has(this.bind.jump) && !blocking) this.jump();
 
         this.forward.set(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
         this.right.set(this.forward.z, 0, -this.forward.x);
@@ -218,7 +250,7 @@ export class PlayerController {
         if (this.moveDir.lengthSq() > 1e-4 && !blocking && !this.attacking) {
           moving = true;
           this.meditating = false;
-          sprinting = keys.has('ShiftLeft') || keys.has('ShiftRight');
+          sprinting = keys.has(this.bind.run) || (this.bind.run === 'ShiftLeft' && keys.has('ShiftRight'));
           this.moveDir.normalize();
           const speed = sprinting ? SPRINT_SPEED : RUN_SPEED;
           this.position.addScaledVector(this.moveDir, speed * dt);
@@ -243,16 +275,14 @@ export class PlayerController {
     this.group.position.copy(this.position);
     this.group.rotation.y = this.yaw;
 
-    if (this.dead) this.play('Death');
-    else if (this.jumping) this.play('Jump');
-    else if (this.attacking) this.play('Attack');
-    else if (blocking) this.play('Block');
-    else if (this.meditating) this.play('Meditate');
-    else if (moving) this.play(sprinting ? 'Run' : 'Slow_Run');
-    else this.play('Idle');
+    if (moving || this.jumping || this.attacking || this.dead) this.emote = '';
+    const state = this.dead ? 'death' : this.jumping ? 'jump' : this.attacking ? 'attack' : blocking ? 'block'
+      : this.emote || (this.meditating ? 'meditate' : moving ? (sprinting ? 'run' : 'walk') : 'idle');
+    this.play(state);
 
     this.mixer?.update(dt);
-    if (this.attacking && !this.actions.get('Attack')?.isRunning()) this.attacking = false;
+    if (this.attacking && !this.actions.get('attack')?.isRunning()) this.attacking = false;
+    if (this.emote && !this.actions.get(this.emote)?.isRunning()) this.emote = '';
 
     if (this.active) {
       const horiz = Math.cos(this.camPitch) * this.camDistance;
