@@ -1,4 +1,17 @@
 {
-  "models": [{ "id": "hero", "name": "Hero", "category": "player", "file": "hero.glb" }],
-  "animations": []
+  "models": [
+    {
+      "id": "hero",
+      "name": "Hero",
+      "category": "player",
+      "file": "hero.glb"
+    }
+  ],
+  "animations": [
+    {
+      "id": "door",
+      "file": "animations/door.glb",
+      "hips": 92.66115813262165
+    }
+  ]
 }
