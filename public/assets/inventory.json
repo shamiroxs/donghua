@@ -6,13 +6,18 @@
       "category": "player",
       "file": "hero.glb"
     },
-    { "id": "old_man", 
-      "name": "Old Man", 
-      "category": "npc", 
-      "file": "old_man.glb" 
+    {
+      "id": "old_man",
+      "name": "Old Man",
+      "category": "npc",
+      "file": "old_man.glb"
     }
   ],
   "animations": [
-    
+    {
+      "id": "door",
+      "file": "animations/door.glb",
+      "hips": 92.66115813262165
+    }
   ]
 }
