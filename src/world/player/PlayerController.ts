@@ -47,16 +47,19 @@ export class PlayerController {
 
     private dragDistance = 0;
 
-    private readonly onMouseDown = (e: MouseEvent): void => {
+  private readonly onMouseDown = (e: MouseEvent): void => {
     if (!this.active || e.button !== 0) return;
     if (
       document.fullscreenElement &&
       !document.pointerLockElement &&
       e.target instanceof HTMLCanvasElement
     ) {
-      void Promise.resolve(e.target.requestPointerLock()).catch(() => {});
+            void Promise.resolve(e.target.requestPointerLock()).catch(() => {});
     }
     this.isDragging = true;
+    this.dragDistance = 0;
+    this.lastMouseX = e.clientX;
+    this.lastMouseY = e.clientY;
   };
 
   private readonly onMouseMove = (e: MouseEvent): void => {
