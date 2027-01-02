@@ -14,6 +14,10 @@
     }
   ],
   "animations": [
-
+    {
+      "id": "door",
+      "file": "animations/door.glb",
+      "hips": 92.6611557006836
+    }
   ]
 }
