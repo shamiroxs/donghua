@@ -30,15 +30,45 @@ export function buildHall(
   plinth.castShadow = true;
   g.add(plinth);
 
-  // Plaster core walls
-  const body = new THREE.Mesh(
-    prim.track(new THREE.BoxGeometry(width, wallHeight, depth)),
-    mats.plaster
-  );
-  body.position.y = 0.7 + wallHeight * 0.5;
-  body.castShadow = true;
-  body.receiveShadow = true;
-  g.add(body);
+    const box = (
+    w: number, h: number, d: number,
+    x: number, y: number, z: number,
+    material: THREE.Material, wall = true
+  ): void => {
+    const mesh = new THREE.Mesh(prim.track(new THREE.BoxGeometry(w, h, d)), material);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.userData.wall = wall;
+    g.add(mesh);
+  };
+
+  // Hollow walls with a doorway, plus a ceiling
+  const t = 0.25;
+  const side = (width - 1.6) / 2;
+  const midY = 0.7 + wallHeight / 2;
+  box(width, wallHeight, t, 0, midY, -depth / 2 + t / 2, mats.plaster);
+  for (const s of [-1, 1]) {
+    box(t, wallHeight, depth - t * 2, s * (width / 2 - t / 2), midY, 0, mats.plaster);
+    box(side, wallHeight, t, s * (0.8 + side / 2), midY, depth / 2 - t / 2, mats.plaster);
+  }
+  box(1.6, wallHeight - 2.4, t, 0, 3.1 + (wallHeight - 2.4) / 2, depth / 2 - t / 2, mats.plaster);
+  box(width, 0.15, depth, 0, 0.7 + wallHeight - 0.08, 0, mats.wood);
+
+  // Furniture
+  box(1.6, 0.42, 0.8, 0, 0.91, -depth / 2 + 1.1, mats.darkWood);
+  box(0.6, 0.12, 0.6, -1.2, 0.76, -depth / 2 + 1.1, mats.silkBanner, false);
+  box(1.1, 0.45, 2, width / 2 - 0.85, 0.93, -0.2, mats.silkBanner);
+  box(0.4, 1.8, 1.4, -width / 2 + 0.5, 1.6, -0.2, mats.darkWood);
+  const jarGeo = prim.track(new THREE.SphereGeometry(0.17, 8, 6));
+  for (const z of [-0.65, -0.2, 0.25]) {
+    const jar = new THREE.Mesh(jarGeo, mats.bronze);
+    jar.position.set(-width / 2 + 0.5, 2.65, z);
+    g.add(jar);
+  }
+  const inner = prim.createLantern('amber', 0.7);
+  inner.position.set(0, 0.7 + wallHeight - 0.6, 0);
+  g.add(inner);
 
   // Timber corner pillars
   const pillarGeo = prim.track(new THREE.CylinderGeometry(0.18, 0.21, wallHeight + 0.15, 7));
@@ -54,17 +84,22 @@ export function buildHall(
 
   // Front lattice windows & glowing doorway
   const winL = prim.createLatticeWindow(1.3, 1.15);
-  winL.position.set(-width * 0.28, 0.7 + wallHeight * 0.55, depth * 0.5 + 0.02);
+  winL.position.set(-Math.max(width * 0.28, 1.55), 0.7 + wallHeight * 0.55, depth * 0.5 + 0.02);
   const winR = prim.createLatticeWindow(1.3, 1.15);
-  winR.position.set(width * 0.28, 0.7 + wallHeight * 0.55, depth * 0.5 + 0.02);
+  winR.position.set(Math.max(width * 0.28, 1.55), 0.7 + wallHeight * 0.55, depth * 0.5 + 0.02);
   g.add(winL, winR);
 
+    const hinge = new THREE.Group();
+  hinge.position.set(-0.8, 1.9, depth * 0.5 - 0.12);
+  hinge.userData.door = { open: false };
   const door = new THREE.Mesh(
-    prim.track(new THREE.BoxGeometry(1.5, 2.35, 0.12)),
+    prim.track(new THREE.BoxGeometry(1.6, 2.4, 0.1)),
     mats.darkWood
   );
-  door.position.set(0, 0.7 + 1.175, depth * 0.5 + 0.02);
-  g.add(door);
+  door.position.x = 0.8;
+  door.userData.wall = true;
+  hinge.add(door);
+  g.add(hinge);
 
   // Curved upturned roof
   const roof = new THREE.Mesh(

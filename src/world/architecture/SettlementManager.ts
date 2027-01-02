@@ -131,11 +131,13 @@ export class SettlementManager {
     const bridge = buildStoneArchBridge(this.prim, this.mats, 24, 5.2, 3.2);
     bridge.position.set(36, Math.max(seaLevel + 0.6, terrain.sampleHeight(36, 18)), 18);
     bridge.rotation.y = 0.45;
+    bridge.userData.noCollide = true;
     this.group.add(bridge);
 
     // Timber dock & gentle bobbing sampan fishing boats
     const dock = buildTimberDock(this.prim, this.mats, 14, 4.4);
     dock.position.set(22, seaLevel + 0.85, 38);
+    dock.userData.noCollide = true;
     this.group.add(dock);
 
     for (let i = 0; i < 2; i++) {
@@ -143,6 +145,7 @@ export class SettlementManager {
       boat.position.set(14 + i * 16, seaLevel + 0.12, 48 + i * 10);
       boat.rotation.y = i === 0 ? 0.8 : -0.6;
       this.anim.boats.push({ group: boat, baseY: seaLevel + 0.12, phase: i * 1.9 });
+      boat.userData.noCollide = true;
       this.group.add(boat);
     }
   }

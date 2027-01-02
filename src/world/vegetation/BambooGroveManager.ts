@@ -10,7 +10,7 @@ import type { WorldSeedStreams } from '../WorldSeed';
 export class BambooGroveManager {
   readonly group = new THREE.Group();
   private readonly culmGeo: THREE.CylinderGeometry;
-  private readonly leafGeo: THREE.ConeGeometry;
+  private readonly leafGeo: THREE.BufferGeometry;
   private culmMesh?: THREE.InstancedMesh;
   private leafMesh?: THREE.InstancedMesh;
   private elapsed = 0;
@@ -20,9 +20,25 @@ export class BambooGroveManager {
     this.culmGeo = new THREE.CylinderGeometry(0.11, 0.16, 9.5, 6);
     this.culmGeo.translate(0, 4.75, 0);
 
-    this.leafGeo = new THREE.ConeGeometry(1.55, 3.8, 6);
-    this.leafGeo.scale(1.15, 0.82, 1.15);
-    this.leafGeo.translate(0, 9.1, 0);
+        this.leafGeo = new THREE.BufferGeometry();
+    const points: number[] = [];
+    const uvs: number[] = [];
+    for (let i = 0; i < 36; i++) {
+      const a = i * 2.39996;
+      const y = 6 + (i % 12) * 0.31;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      const base = [c * 0.1, y, s * 0.1];
+      const tip = [c * 1.5, y - 0.35, s * 1.5];
+      const left = [c * 0.7 - s * 0.14, y + 0.05, s * 0.7 + c * 0.14];
+      const right = [c * 0.7 + s * 0.14, y + 0.05, s * 0.7 - c * 0.14];
+      points.push(...base, ...left, ...tip, ...base, ...tip, ...right);
+      uvs.push(0, 0.5, 0.5, 1, 1, 0.5, 0, 0.5, 1, 0.5, 0.5, 0);
+    }
+    this.leafGeo.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+    this.leafGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    this.leafGeo.computeVertexNormals();
+    this.mats.bambooLeaf.side = THREE.DoubleSide;
   }
 
   /** Deterministically scatters lush bamboo groves framing the village, bridge, and sect approach. */

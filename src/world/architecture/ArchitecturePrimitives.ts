@@ -192,6 +192,7 @@ export class ArchitecturePrimitives {
     const wall = new THREE.Mesh(wallGeo, this.mats.plaster);
     wall.castShadow = true;
     wall.receiveShadow = true;
+    wall.userData.gap = radius * 0.85;
 
     const coping = new THREE.Mesh(
       this.track(new THREE.BoxGeometry(width + 0.6, 0.28, 0.92)),
