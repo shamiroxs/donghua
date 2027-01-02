@@ -8,18 +8,6 @@ import { ensurePavilionStyles } from './pavilionTheme';
 import { actionList, clipsFor, keyFor, loadManifest, sharedClips, type Manifest, type ModelEntry } from './actions';
 type AnimEntry = Manifest['animations'][number];
 
-// Shared palette tokens for Inventory & ControlsPanel
-const THEME = {
-  surface: 'linear-gradient(180deg,rgba(15,24,29,0.96),rgba(9,15,19,0.98))',
-  card: 'rgba(12,21,26,0.78)',
-  goldBorder: 'rgba(214,178,110,0.35)',
-  jadeBorder: 'rgba(114,230,204,0.65)',
-  jadeGlow: 'rgba(72,214,185,0.16)',
-  text: '#e9f4ef',
-  muted: 'rgba(233,244,239,0.62)',
-  gold: '#f1deb0'
-};
-
 const BASE = `${import.meta.env.BASE_URL}assets/`;
 const key = (name: string) => name.replace(/^mixamorig\d*:?/i, '').toLowerCase();
 
