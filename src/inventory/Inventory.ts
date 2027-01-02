@@ -613,71 +613,156 @@ private clips = sharedClips;
     }
   }
 
-  private async upload(file: File): Promise<void> {
-    if (!this.model) return;
-    this.say('Reading…', 'info');
-    const buffer = await file.arrayBuffer();
-    let root: THREE.Object3D;
-    let found: THREE.AnimationClip[];
-    if (file.name.toLowerCase().endsWith('.fbx')) {
-      root = new FBXLoader().parse(buffer, '');
-      found = root.animations;
-    } else {
-      const gltf = await this.loader.parseAsync(buffer, '');
-      root = gltf.scene;
-      found = gltf.animations;
-    }
-    const source = [...found].sort((a, b) => b.tracks.length - a.tracks.length)[0];
-    if (!source) return this.say('No animation found in this file.', 'warn');
 
-    let hips = 0;
-    root.traverse((o) => { if (key(o.name) === 'hips') hips = o.position.length(); });
+private async upload(file: File): Promise<void> {
+  if (!this.model) return;
 
-    const bones = bonesOf(this.model);
-    const result = retarget(source, hips, bones);
-    if (result.missing.length) return this.say(mismatchHelp(result.missing), 'warn');
-    if (!result.clip.tracks.length) return this.say('No matching bone tracks.', 'warn');
+  this.say('Reading…', 'info');
 
-    const id = prompt('Animation name', file.name.replace(/\.\w+$/, ''))
-      ?.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
-    const password = id && prompt('Upload password');
-    if (!id || !password) return this.say('', 'info');
+  const buffer = await file.arrayBuffer();
 
-        const upright = source.clone();
-    root.traverse((o) => {
-      if (key(o.name) !== 'hips') return;
-      for (const track of upright.tracks) {
-        if (key(track.name.split('.')[0]) === 'hips' && !track.name.endsWith('.scale'))
-          rotateTrack(track, parentRotation(o));
-      }
-    });
-    const clip = retarget(upright, 0, bones, false).clip;
-    clip.name = id;
-    clip.optimize();
-    const skeleton = new THREE.Group();
-    for (const name of new Set(clip.tracks.map((t) => t.name.split('.')[0]))) {
-      const node = new THREE.Object3D();
-      node.name = name;
-      skeleton.add(node);
-    }
-    const glb = (await new GLTFExporter().parseAsync(skeleton, { binary: true, animations: [clip] })) as ArrayBuffer;
-    const data = btoa(Array.from(new Uint8Array(glb), (b) => String.fromCharCode(b)).join(''));
+  let root: THREE.Object3D;
+  let found: THREE.AnimationClip[];
 
-    this.say('Uploading…', 'info');
-    const response = await fetch('/api/upload-animation', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, password, data, hips })
-    });
-    const body = await response.json();
-    if (!response.ok) return this.say(body.error, 'err');
-
-    this.anims.push(body);
-    this.clips.set(id, clip);
-    this.onChange();
-    await this.refresh();
-    this.say('Saved. Live for everyone after Vercel redeploys.\nIf it looks twisted, re-download it from Mixamo using this model.', 'ok');
+  if (file.name.toLowerCase().endsWith('.fbx')) {
+    root = new FBXLoader().parse(buffer, '');
+    found = root.animations;
+  } else {
+    const gltf = await this.loader.parseAsync(buffer, '');
+    root = gltf.scene;
+    found = gltf.animations;
   }
+
+  const source = [...found].sort(
+    (a, b) => b.tracks.length - a.tracks.length
+  )[0];
+
+  if (!source) {
+    return this.say('No animation found in this file.', 'warn');
+  }
+
+  let hips = 0;
+
+  root.traverse((o) => {
+    if (key(o.name) === 'hips') hips = o.position.length();
+  });
+
+  const bones = bonesOf(this.model);
+
+  // Convert animation axes and correct facing direction.
+  const upright = source.clone();
+
+  const facingFix = new THREE.Quaternion()
+    .setFromAxisAngle(
+      new THREE.Vector3(0, 1, 0),
+      Math.PI
+    );
+
+  root.traverse((o) => {
+    if (key(o.name) !== 'hips') return;
+
+    for (const track of upright.tracks) {
+      if (
+        key(track.name.split('.')[0]) === 'hips' &&
+        !track.name.endsWith('.scale')
+      ) {
+        rotateTrack(
+          track,
+          facingFix.clone().multiply(parentRotation(o))
+        );
+      }
+    }
+  });
+
+  const result = retarget(upright, hips, bones, false);
+
+  if (result.missing.length) {
+    return this.say(mismatchHelp(result.missing), 'warn');
+  }
+
+  if (!result.clip.tracks.length) {
+    return this.say('No matching bone tracks.', 'warn');
+  }
+
+  const clip = result.clip;
+
+  const id = prompt(
+    'Animation name',
+    file.name.replace(/\.\w+$/, '')
+  )
+    ?.toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40);
+
+  const password = id && prompt('Upload password');
+
+  if (!id || !password) {
+    return this.say('', 'info');
+  }
+
+  clip.name = id;
+  clip.optimize();
+
+  const skeleton = new THREE.Group();
+
+  for (
+    const name of new Set(
+      clip.tracks.map((t) => t.name.split('.')[0])
+    )
+  ) {
+    const node = new THREE.Object3D();
+    node.name = name;
+    skeleton.add(node);
+  }
+
+  const glb = (await new GLTFExporter().parseAsync(
+    skeleton,
+    { binary: true, animations: [clip] }
+  )) as ArrayBuffer;
+
+  const data = btoa(
+    Array.from(
+      new Uint8Array(glb),
+      (b) => String.fromCharCode(b)
+    ).join('')
+  );
+
+  this.say('Uploading…', 'info');
+
+  const response = await fetch('/api/upload-animation', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      id,
+      password,
+      data,
+      hips
+    })
+  });
+
+  const body = await response.json();
+
+  if (!response.ok) {
+    return this.say(body.error, 'err');
+  }
+
+  this.anims.push(body);
+  this.clips.set(id, clip);
+
+  this.onChange();
+
+  await this.refresh();
+
+  this.say(
+    'Saved. Live for everyone after Vercel redeploys.\n' +
+    'If it looks twisted, re-download it from Mixamo using this model.',
+    'ok'
+  );
+}
+
 
   private clear(): void {
     this.mixer?.stopAllAction();
