@@ -5,6 +5,11 @@
       "name": "Hero",
       "category": "player",
       "file": "hero.glb"
+    },
+    { "id": "old_man", 
+      "name": "Old Man", 
+      "category": "npc", 
+      "file": "old_man.glb" 
     }
   ],
   "animations": [
